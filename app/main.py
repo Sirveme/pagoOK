@@ -22,6 +22,8 @@ from app.api.publica_v1_consulta import router as router_consulta_pagos
 from app.api.router_vinculacion import router as router_vinculacion
 from app.api.router_acceso_app import router as router_acceso_app
 from app.api.router_registros_admin import router as router_registros_admin
+from app.api.router_embudo_admin import router as router_embudo_admin
+from app.api.router_uso_testers import router as router_uso_testers
 from app.api.router_panel import router as router_panel
 from app.api.router_privacidad import router as router_privacidad
 from app.api.router_terminos import router as router_terminos
@@ -145,6 +147,10 @@ app.include_router(router_vinculacion)
 # zWeb-14: entrar con el número desde la app + autorregistro, y /admin/registros.
 app.include_router(router_acceso_app)
 app.include_router(router_registros_admin)
+# zWeb-18: /admin/embudo y /admin/marcas (solo superadmin, solo lectura).
+app.include_router(router_embudo_admin)
+# zWeb-19: /admin/testers-uso (calificación por uso, solo superadmin).
+app.include_router(router_uso_testers)
 app.include_router(router_panel)
 # /privacidad, /privacidad.txt, /eliminar-cuenta, /panel/eliminar, /admin/eliminaciones
 # (también ANTES del comodín /{slug}).
