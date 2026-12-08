@@ -259,9 +259,10 @@ class TestRecepcion(BaseCorreo):
 
     def test_egresos_de_correo_se_ven_con_origen(self):
         self.procesar(self.dir_psp, CORREO_B)
-        d = self.cliente().get("/api/v1/perusistemas/egresos?desde=&hasta=").json()
-        self.assertEqual([m["origen"] for m in d["movimientos"]], ["correo"])
-        self.assertIn("✉️ correo", self.cliente().get("/perusistemas/egresos").text)
+        with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"}):
+            d = self.cliente().get("/api/v1/perusistemas/egresos?desde=&hasta=").json()
+            self.assertEqual([m["origen"] for m in d["movimientos"]], ["correo"])
+            self.assertIn("✉️ correo", self.cliente().get("/perusistemas/egresos").text)
 
     def test_reprocesar_tras_agregar_el_dominio_del_banco(self):
         c = self.procesar(self.dir_psp, CORREO_A, dominios=["alertas.viabcp.com"])

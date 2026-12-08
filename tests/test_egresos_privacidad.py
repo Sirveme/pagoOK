@@ -198,9 +198,12 @@ class TestPaginaEgresos(Base_):
         self.miembro(self.a, "cajero", "+51955500002")
         self.assertEqual(self.login("+51955500002").get("/api/v1/clinica-a/egresos.csv").status_code, 403)
         self.assertEqual(self.cliente().get("/api/v1/clinica-a/egresos.csv").status_code, 401)
-        # perusistemas en modo legacy: la página sí, el CSV no (pide sesión).
-        self.assertEqual(self.cliente().get("/api/v1/perusistemas/egresos").status_code, 200)
-        self.assertEqual(self.cliente().get("/api/v1/perusistemas/egresos.csv").status_code, 401)
+        # perusistemas: cerrada por defecto; con el modo legacy encendido a mano,
+        # la página sí, el CSV no (pide sesión).
+        self.assertEqual(self.cliente().get("/api/v1/perusistemas/egresos").status_code, 401)
+        with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"}):
+            self.assertEqual(self.cliente().get("/api/v1/perusistemas/egresos").status_code, 200)
+            self.assertEqual(self.cliente().get("/api/v1/perusistemas/egresos.csv").status_code, 401)
 
 
 # =====================================================================
@@ -566,6 +569,10 @@ if __name__ == "__main__":
 class TestFiltrosMovimientos(Base_):
     def setUp(self):
         super().setUp()
+        # Estos casos prueban los filtros, no el acceso: consultan sin sesión.
+        legacy = mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"})
+        legacy.start()
+        self.addCleanup(legacy.stop)
         def pago(tipo, utc, **kw):
             p = PagoDetectado(empresa_id=self.psp.id, metodo=kw.pop("metodo", "tarjeta"), monto=Decimal("10.00"),
                               titular="X", tipo=tipo, recibido_en=utc, **kw)

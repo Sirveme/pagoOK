@@ -1020,7 +1020,7 @@
 <!-- ═══════════ EMPRESAS QUE YA USAN ═══════════ -->
 <section class="empresas-section container">
     <div class="seccion-titulo">EMPRESAS QUE YA LO USAN</div>
-    <h2 class="seccion-subtitulo">Toca la demo para ver sus pagos en vivo</h2>
+    {% if empresas|selectattr('es_demo')|list %}<h2 class="seccion-subtitulo">Toca la demo para ver sus pagos en vivo</h2>{% endif %}
 
     <div class="grilla">
         {% for emp in empresas %}

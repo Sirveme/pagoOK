@@ -6,6 +6,7 @@ Ejecutar:  python -m unittest tests.test_vista_movimientos_url
 import os
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -63,9 +64,11 @@ class VistaMovimientosUrlTest(unittest.TestCase):
             db.close()
 
             c = TestClient(app)
-            self.assertEqual(c.get("/api/v1/perusistemas/egresos").status_code, 200)   # plural OK
-            self.assertEqual(c.get("/api/v1/perusistemas/ingresos").status_code, 200)  # plural OK
-            self.assertEqual(c.get("/api/v1/perusistemas/egreso").status_code, 404)    # singular 404
+            # Sin sesión solo responde con el modo legacy encendido a mano.
+            with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"}):
+                self.assertEqual(c.get("/api/v1/perusistemas/egresos").status_code, 200)   # plural OK
+                self.assertEqual(c.get("/api/v1/perusistemas/ingresos").status_code, 200)  # plural OK
+                self.assertEqual(c.get("/api/v1/perusistemas/egreso").status_code, 404)    # singular 404
         finally:
             app.dependency_overrides.clear()
             Base.metadata.drop_all(engine)

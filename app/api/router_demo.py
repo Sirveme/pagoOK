@@ -161,8 +161,9 @@ def _obtener_pagos_recientes(db, empresa_id: int, limite: int = LIMITE_PAGOS) ->
 
 def slugs_demo() -> set[str]:
     """Empresas cuya pantalla de pagos en vivo es pública (SLUGS_DEMO, separados
-    por coma). Por defecto solo perusistemas. Cualquier otro slug -> 404."""
-    return {x.strip().lower() for x in os.getenv("SLUGS_DEMO", "perusistemas").split(",") if x.strip()}
+    por coma). Por defecto ninguna: sin la variable, todo slug -> 404.
+    perusistemas ya no es demo (recibe cobros reales)."""
+    return {x.strip().lower() for x in os.getenv("SLUGS_DEMO", "").split(",") if x.strip()}
 
 
 def _obtener_empresa_demo(db, slug: str) -> Empresa | None:

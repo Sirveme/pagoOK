@@ -288,9 +288,14 @@ def confirmar_interno(
     NOTA: NO se sobrescribe `tipo` (se preserva ingreso/egreso). La exclusión del
     negocio se hace por confirmacion_usuario en los cálculos de resumen.
 
-    Acceso: sesión de la empresa con permiso de reportes (dueño o contador),
-    o perusistemas en modo legacy público.
+    Acceso: SIEMPRE con sesión de la empresa y permiso de reportes (dueño o
+    contador). No aplica el modo legacy público: es una escritura que saca
+    el pago de la consulta.
     """
+    from app.api.deps_empresa import sesion_opcional
+
+    if sesion_opcional(request, db) is None:
+        raise HTTPException(401, "sesion_requerida")
     empresa = acceso_por_sesion_o_legacy(slug, request, db, "reportes")
 
     pago = (

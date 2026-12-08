@@ -83,7 +83,8 @@ def semaforo(valor: Optional[float], metrica: str, mayor_es_mejor: bool) -> str:
 def slugs_excluidos() -> set[str]:
     from app.api.router_demo import slugs_demo   # import local: evita ciclo
     revision = os.getenv("EMPRESA_REVISION_PLAY", "demo-revision").strip().lower()
-    return slugs_demo() | {"revision-play", "demo-revision", revision}
+    # perusistemas sigue excluida aunque ya no figure en SLUGS_DEMO.
+    return slugs_demo() | {"perusistemas", "revision-play", "demo-revision", revision}
 
 
 def empresa_excluida(emp: Empresa) -> bool:

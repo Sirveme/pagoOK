@@ -197,9 +197,10 @@ def exigir_cuenta_activa(ctx: SesionCtx) -> None:
 # =============================================================
 
 def legacy_publico_perusistemas() -> bool:
-    """Transición (zWeb-04): mientras la app 1.5.x abra /perusistemas/... sin
-    sesión, esa empresa sigue pública. Se apaga en zStore-05."""
-    return os.getenv("LEGACY_PUBLICO_PERUSISTEMAS", "true").strip().lower() not in ("0", "false", "no")
+    """Transición (zWeb-04) ya cerrada: la app 1.5.x abría /perusistemas/... sin
+    sesión. Cerrado por defecto: solo un valor afirmativo explícito lo reabre
+    (si falta la variable, las vistas exigen sesión)."""
+    return os.getenv("LEGACY_PUBLICO_PERUSISTEMAS", "false").strip().lower() in ("1", "true", "si", "sí", "yes")
 
 
 def acceso_por_sesion_o_legacy(slug: str, request: Request, db: Session, permiso: str) -> Empresa:

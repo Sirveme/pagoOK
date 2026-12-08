@@ -32,6 +32,7 @@ from app.api.models_eventos import EntregaEvento, SuscripcionWebhook  # noqa: E4
 from app.api.models_multiempresa import (  # noqa: E402
     BancoConfig, CodigoVinculacion, Invitacion, Membresia, Sesion, Usuario,
 )
+from app.api.models_internos import TitularConfirmadoExterno  # noqa: E402
 from app.api.models_webhook import Dispositivo, PagoDetectado  # noqa: E402
 from app.api.router_device import reiniciar_rate_limit_registro  # noqa: E402
 from app.api.router_panel import reiniciar_limites_panel  # noqa: E402
@@ -527,14 +528,17 @@ class TestCompatibilidad(Base_):
                          ("PE", "alto", ["yape", "plin"], False))
         self.assertIsNotNone(d.consentimiento_fecha)
 
-    def test_ingresos_perusistemas_publico_mientras_legacy(self):
+    def test_ingresos_perusistemas_cerrado_salvo_legacy_explicito(self):
         c = self.cliente()
-        self.assertEqual(c.get("/perusistemas/ingresos").status_code, 200)
-        self.assertEqual(c.get("/api/v1/perusistemas/ingresos").status_code, 200)
-        with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "false"}):
-            r = c.get("/perusistemas/ingresos", follow_redirects=False)
-            self.assertEqual((r.status_code, r.headers["location"]), (303, "/panel/login"))
-            self.assertEqual(c.get("/api/v1/perusistemas/ingresos").status_code, 401)
+        # Por defecto (sin la variable) y con "false": exige sesión.
+        for entorno in ({}, {"LEGACY_PUBLICO_PERUSISTEMAS": "false"}):
+            with mock.patch.dict(os.environ, entorno):
+                r = c.get("/perusistemas/ingresos", follow_redirects=False)
+                self.assertEqual((r.status_code, r.headers["location"]), (303, "/panel/login"))
+                self.assertEqual(c.get("/api/v1/perusistemas/ingresos").status_code, 401)
+        with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"}):
+            self.assertEqual(c.get("/perusistemas/ingresos", follow_redirects=False).status_code, 200)
+            self.assertEqual(c.get("/api/v1/perusistemas/ingresos").status_code, 200)
 
 
 # =====================================================================
@@ -699,9 +703,9 @@ class TestRutasCerradas(Base_):
 
     def test_flujo_caja_perusistemas_legacy(self):
         anon = self.cliente()
-        self.assertEqual(anon.get("/api/v1/flujo-caja/perusistemas").status_code, 200)
-        with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "false"}):
-            self.assertEqual(anon.get("/api/v1/flujo-caja/perusistemas").status_code, 401)
+        self.assertEqual(anon.get("/api/v1/flujo-caja/perusistemas").status_code, 401)
+        with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"}):
+            self.assertEqual(anon.get("/api/v1/flujo-caja/perusistemas").status_code, 200)
 
     # ---- /{slug}/receptores: sesión con permiso de reportes ----
     def test_receptores_aislados(self):
@@ -730,10 +734,11 @@ class TestRutasCerradas(Base_):
         self.assertEqual(self.db.query(CodigoInvitacion).filter_by(empresa_id=self.a.id).count(), 1)
 
     def test_receptores_perusistemas_legacy(self):
-        self.assertEqual(self.cliente().get("/perusistemas/receptores").status_code, 200)
-        with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "false"}):
+        r = self.cliente().get("/perusistemas/receptores", follow_redirects=False)
+        self.assertEqual(r.status_code, 303)
+        with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"}):
             r = self.cliente().get("/perusistemas/receptores", follow_redirects=False)
-            self.assertEqual(r.status_code, 303)
+            self.assertEqual(r.status_code, 200)
 
     # ---- /api/v1/push/test/{slug}: sesión de dueño de esa empresa ----
     def test_push_test_solo_dueno_de_la_empresa(self):
@@ -750,12 +755,15 @@ class TestRutasCerradas(Base_):
 
     def test_push_test_perusistemas_legacy(self):
         with mock.patch("app.api.push_service.enviar_push_a_empresa", return_value={"enviados": 0}):
-            self.assertEqual(self.cliente().post("/api/v1/push/test/perusistemas").status_code, 200)
-            with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "false"}):
-                self.assertEqual(self.cliente().post("/api/v1/push/test/perusistemas").status_code, 401)
+            self.assertEqual(self.cliente().post("/api/v1/push/test/perusistemas").status_code, 401)
+            with mock.patch.dict(os.environ, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"}):
+                self.assertEqual(self.cliente().post("/api/v1/push/test/perusistemas").status_code, 200)
 
     # ---- /{slug} y /api/v1/demo/{slug}: solo slugs de demo ----
     def test_demo_solo_para_slugs_de_demo(self):
+        demo = mock.patch.dict(os.environ, {"SLUGS_DEMO": "perusistemas"})
+        demo.start()
+        self.addCleanup(demo.stop)
         c = self.cliente()
         self.assertEqual(c.get("/perusistemas").status_code, 200)
         self.assertEqual(c.get("/api/v1/demo/perusistemas").status_code, 200)
@@ -774,11 +782,89 @@ class TestRutasCerradas(Base_):
             self.assertEqual(c.get("/api/v1/demo/perusistemas").status_code, 404)
 
     def test_testers_solo_enlaza_demos(self):
-        html = self.cliente().get("/testers").text
+        with mock.patch.dict(os.environ, {"SLUGS_DEMO": "perusistemas"}):
+            html = self.cliente().get("/testers").text
         self.assertIn("Toca la demo para ver sus pagos en vivo", html)
         self.assertIn('href="/perusistemas"', html)
         self.assertNotIn('href="/clinica-a"', html)
         self.assertNotIn('href="/clinica-b"', html)
+        # Sin demos configuradas: ni enlace ni invitación a tocarla.
+        html = self.cliente().get("/testers").text
+        self.assertNotIn("Toca la demo", html)
+        self.assertNotIn('href="/perusistemas"', html)
+
+    # ---- A1: perusistemas ya no es pública (cobra los planes del Club) ----
+    def _pago_psp(self):
+        p = PagoDetectado(empresa_id=self.psp.id, metodo="yape", monto=Decimal("15.00"),
+                          titular="Cliente Del Club", tipo="ingreso",
+                          recibido_en=datetime.utcnow() - timedelta(minutes=3))
+        self.db.add(p)
+        self.db.commit()
+        return p
+
+    def test_perusistemas_cerrada_sin_sesion_por_defecto(self):
+        """Sin variables de entorno (o con las de producción) nadie ve, sin
+        sesión, monto, hora ni nombre de los ingresos de perusistemas."""
+        self._pago_psp()
+        produccion = {"LEGACY_PUBLICO_PERUSISTEMAS": "false", "SLUGS_DEMO": ""}
+        for entorno in ({}, produccion):
+            with mock.patch.dict(os.environ, entorno):
+                c = self.cliente()
+                r = c.get("/perusistemas/ingresos", follow_redirects=False)
+                self.assertIn(r.status_code, (303, 401, 404))        # HTML: va al login
+                if r.status_code == 303:
+                    self.assertEqual(r.headers["location"], "/panel/login")
+                respuestas = [
+                    c.get("/api/v1/perusistemas/ingresos"),
+                    c.get("/api/v1/perusistemas/egresos"),
+                    c.get("/api/v1/flujo-caja/perusistemas"),
+                    c.get("/api/v1/demo/perusistemas"),
+                    c.post("/api/v1/demo/perusistemas/buscar", json={"monto": "15.00"}),
+                    c.get("/perusistemas"),
+                    c.get("/20615446565"),                            # por RUC tampoco
+                    c.get("/api/v1/demo/20615446565"),
+                ]
+                for r in respuestas:
+                    self.assertIn(r.status_code, (401, 404), r.request.url)
+                    self.assertNotIn("Cliente Del Club", r.text)
+                    self.assertNotIn("15.00", r.text)
+
+    def test_perusistemas_con_sesion_sigue_viendo_sus_ingresos(self):
+        self._pago_psp()
+        self.miembro(self.psp, "dueno", "+51933333333")
+        c = self.login("+51933333333")
+        d = c.get("/api/v1/perusistemas/ingresos").json()
+        self.assertEqual([m["titular"] for m in d["movimientos"]], ["Cliente Del Club"])
+        self.assertEqual(c.get("/perusistemas/ingresos").status_code, 200)
+        # La sesión de otra empresa no entra.
+        self.assertEqual(self.login("+51911111111").get("/api/v1/perusistemas/ingresos").status_code, 403)
+
+    # ---- A2: la confirmación de "cuenta propia" SIEMPRE exige sesión ----
+    def test_confirmacion_exige_sesion_incluso_en_modo_legacy(self):
+        pago = self._pago_psp()
+        url = f"/api/v1/perusistemas/pagos/{pago.id}/confirmacion"
+        for entorno in ({}, {"LEGACY_PUBLICO_PERUSISTEMAS": "false"}, {"LEGACY_PUBLICO_PERUSISTEMAS": "true"}):
+            with mock.patch.dict(os.environ, entorno):
+                for cuerpo in ({"es_propia": True}, {"es_propia": False}):
+                    r = self.cliente().post(url, json=cuerpo)
+                    self.assertEqual((r.status_code, r.json()["detail"]), (401, "sesion_requerida"), entorno)
+        self.assertEqual(self.cliente().post(f"/api/v1/clinica-a/pagos/{self.pago_a.id}/confirmacion",
+                                             json={"es_propia": True}).status_code, 401)
+        self.db.expire_all()
+        p = self.db.get(PagoDetectado, pago.id)
+        self.assertIsNone(p.confirmacion_usuario)                     # el pago no se tocó
+        self.assertFalse(bool(p.posible_interno))
+        self.assertEqual(self.db.query(TitularConfirmadoExterno).count(), 0)
+
+    def test_confirmacion_con_sesion_y_permiso(self):
+        pago = self._pago_psp()
+        url = f"/api/v1/perusistemas/pagos/{pago.id}/confirmacion"
+        self.miembro(self.psp, "cajero", "+51933333334")              # cajero no tiene "reportes"
+        self.assertEqual(self.login("+51933333334").post(url, json={"es_propia": True}).status_code, 403)
+        self.assertEqual(self.login("+51911111111").post(url, json={"es_propia": True}).status_code, 403)
+        self.miembro(self.psp, "dueno", "+51933333333")
+        r = self.login("+51933333333").post(url, json={"es_propia": True})
+        self.assertEqual((r.status_code, r.json()["confirmacion_usuario"]), (200, "confirmado_interno"))
 
 
 # =====================================================================
