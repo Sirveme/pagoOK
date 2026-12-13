@@ -344,6 +344,7 @@ class TestDuenosExistentes(Base_):
         self.assertEqual((d["estado"], d["vence_en_seg"]), ("elegir_empresa", 600))
         self.assertEqual([(e["empresa_id"], e["nombre"]) for e in d["empresas"]],
                          [(self.a.id, "CLINICA A"), (self.c_emp.id, "BOTICA C")])
+        self.assertEqual([e["razon_social"] for e in d["empresas"]], ["CLINICA A", "FARMACIA C"])
         # Una empresa que no es suya: 403 (y el ticket sigue sirviendo).
         r = self.c.post("/api/v1/app/acceso/vincular", json={"ticket": d["ticket"], "empresa_id": self.b.id})
         self.assertEqual((r.status_code, self.detalle(r)["codigo"]), (403, "sin_permiso"))

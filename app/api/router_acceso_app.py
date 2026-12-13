@@ -355,8 +355,9 @@ async def acceso_verificar(request: Request, db: Session = Depends(get_db)):
         "estado": "elegir_empresa",
         "ticket": ticket,
         "vence_en_seg": vence,
-        "empresas": [{"empresa_id": e.id, "nombre": _nombre_empresa(e), "pais": e.pais_codigo}
-                     for e in empresas],
+        # razon_social: el dueño puede no reconocer el nombre comercial en la lista.
+        "empresas": [{"empresa_id": e.id, "nombre": _nombre_empresa(e), "razon_social": e.razon_social,
+                      "pais": e.pais_codigo} for e in empresas],
     }
 
 

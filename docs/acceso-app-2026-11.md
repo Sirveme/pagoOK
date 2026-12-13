@@ -141,9 +141,11 @@ Guarda `token` igual que el de `/dispositivos/vincular`, como `X-Device-Token`.
 
 ```json
 {"estado": "elegir_empresa", "ticket": "tk_...", "vence_en_seg": 600,
- "empresas": [{"empresa_id": 3, "nombre": "CLINICA A", "pais": "PE"},
-              {"empresa_id": 5, "nombre": "BOTICA C", "pais": "PE"}]}
+ "empresas": [{"empresa_id": 3, "nombre": "CLINICA A", "razon_social": "CLINICA A", "pais": "PE"},
+              {"empresa_id": 5, "nombre": "BOTICA C", "razon_social": "FARMACIA C", "pais": "PE"}]}
 ```
+
+`nombre` es el comercial (o la razón social si no hay). Si `razon_social` es distinta, la app muestra las dos.
 
 → La app sigue con el paso 3.
 
