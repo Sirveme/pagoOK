@@ -1,6 +1,6 @@
 """Prueba REAL del intérprete con IA (zWeb-22): gasta centavos de la cuenta de Anthropic.
 
-No usa la base de datos. Lee la clave de ANTHROPIC_API_KEY (entorno o .env) y no
+No usa la base de datos. Lee la clave de ANTHROPIC_API_KEY (.env o entorno) y no
 la muestra. El archivo lleva una pregunta por línea:
 
   .\\venv\\Scripts\\python.exe -m scripts.probar_interprete preguntas.txt "mi esposo" "mis hijos"
@@ -17,7 +17,7 @@ from app.services import interprete_ia as ia
 
 
 def main() -> None:
-    load_dotenv()
+    load_dotenv(override=True)   # la de .env manda sobre otra que haya en la terminal
     sys.stdout.reconfigure(encoding="utf-8")
     if len(sys.argv) < 2:
         sys.exit(__doc__)

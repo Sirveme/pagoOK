@@ -22,6 +22,11 @@ from concurrent.futures import TimeoutError as TiempoAgotado
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+# Se cargan al arrancar, no en la primera pregunta: importar el SDK toma segundos
+# y ese tiempo contaría dentro de TIEMPO_MAX_S.
+import anthropic
+import anthropic.resources.messages  # noqa: F401
+
 from app.services.log_seguro import donde_fallo
 
 logger = logging.getLogger("pagook")
@@ -98,8 +103,6 @@ def clave_configurada() -> bool:
 
 def _cliente():
     """Un solo cliente por proceso: reutiliza la conexión (importa con 4 s de tope)."""
-    import anthropic
-
     clave = os.getenv(VAR_CLAVE, "").strip()
     with _lock:
         if _cliente_cache.get("clave") != clave:

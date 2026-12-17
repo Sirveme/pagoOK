@@ -5,6 +5,7 @@ memoria. Ejecutar:  python -m unittest tests.test_interpretar
 """
 import json
 import os
+import subprocess
 import sys
 import time
 import unittest
@@ -190,6 +191,12 @@ class InterpretarTest(Base_):
             with self.subTest(stop=stop):
                 self.stop = stop
                 self.assertEqual(self.preguntar(), NO)
+
+    def test_el_sdk_se_carga_al_arrancar(self):
+        """Importarlo en la primera pregunta consumiría el tiempo máximo."""
+        codigo = ("import sys; import app.services.interprete_ia; "
+                  "sys.exit('anthropic.resources.messages' not in sys.modules)")
+        self.assertEqual(subprocess.run([sys.executable, "-c", codigo]).returncode, 0)
 
     def test_sin_clave(self):
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": " "}), self.assertLogs("pagook", "WARNING") as logs:
