@@ -68,7 +68,32 @@ a producción:**
 
 El rubro y el nombre del negocio son datos de la cuenta, no datos personales de
 una categoría de Play. El número viaja cifrado (HTTPS) y se puede eliminar con
-el resto de la cuenta (ver "Eliminación"). Política: versión **2026-11-v3**.
+el resto de la cuenta (ver "Eliminación"). Política vigente en ese cambio: **2026-11-v3**.
+
+**Cambio de zWeb-22 ("Pregúntale a PagoOK" con respaldo de IA).** Si la app no
+entiende una pregunta, envía el **texto de la pregunta**, la hora y las
+etiquetas del usuario al servidor, que las pasa a Anthropic para interpretarlas.
+Sí cambia la declaración. **Actualizar Data safety ANTES de enviar la versión de
+la app que lo use:**
+
+| Categoría | Tipo de dato | ¿Recopilado? | ¿Compartido? | ¿Efímero? | ¿Obligatorio? | Propósito |
+| --- | --- | --- | --- | --- | --- | --- |
+| Actividad en la app | **Otro contenido generado por el usuario** (texto de la pregunta y etiquetas) | Sí | No | **No** | Opcional | *Funciones de la app* |
+| Actividad en la app | **Interacciones en la app** (conteo de consultas por celular) | Sí | No | No | Opcional | *Funciones de la app*, *Estadísticas* |
+
+- **Compartido = No:** Anthropic actúa como proveedor de servicios (procesa por
+  encargo nuestro), y Google excluye ese caso de "compartir".
+- **Efímero = No:** PagoOK no guarda el texto, pero el proveedor lo conserva
+  hasta 30 días. Solo podría marcarse "Sí" con un acuerdo de retención cero.
+- **Audio = no declarar** mientras la app no reciba ni envíe la voz: lo que se
+  procesa solo en el celular no se declara. Si la app usa un reconocedor que
+  envía audio por internet, revisar este punto antes de publicar.
+- El permiso `RECORD_AUDIO` necesita el aviso previo en la app, al tocar el botón.
+
+Política: el texto ya está publicado con el número **2026-11-v3**. El día que la
+app **1.9.9** salga en Play, cambiar a **2026-12-v4** la línea "Versión" de
+`docs/legal/privacidad.md` (de ahí la lee `/api/v1/privacidad/version`), para que
+el aviso de consentimiento llegue junto con la función.
 
 **Si se comparte.** Los pagos **confirmados** se envían a la cuenta de la empresa
 y a los sistemas que el propio usuario conecta por API/webhook (p. ej.

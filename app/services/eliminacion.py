@@ -32,6 +32,7 @@ from app.admin.models import (
     CodigoInvitacion, ConfigImpresion, CuentaBancaria, Empresa, Local, MetodoPago, Persona,
     PushSuscripcion, SesionAdmin, VendedorLocal,
 )
+from app.api.models_consulta_ia import ConsultaIA
 from app.api.models_cuenta import CuentaApi
 from app.api.models_device import DeviceEstadoActual, DeviceEstadoHistorico
 from app.api.models_eventos import EntregaEvento, SuscripcionWebhook
@@ -271,6 +272,7 @@ def eliminar_empresa(db: Session, empresa: Empresa, canal: str,
     if disp_ids:
         c["device_estado_actual"] = _borrar(db.query(DeviceEstadoActual).filter(DeviceEstadoActual.dispositivo_id.in_(disp_ids)))
         c["device_estado_historico"] = _borrar(db.query(DeviceEstadoHistorico).filter(DeviceEstadoHistorico.dispositivo_id.in_(disp_ids)))
+        c["consulta_ia"] = _borrar(db.query(ConsultaIA).filter(ConsultaIA.dispositivo_id.in_(disp_ids)))
     c["dispositivo"] = _borrar(db.query(Dispositivo).filter(Dispositivo.empresa_id == eid))
     # 3) Credenciales, equipo y sesiones
     c["cuenta_api"] = _borrar(db.query(CuentaApi).filter(CuentaApi.empresa_id == eid))

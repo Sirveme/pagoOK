@@ -1,0 +1,267 @@
+"""zWeb-22: POST /api/v1/app/interpretar (preguntas con IA) y /admin/consultas-ia.
+
+El modelo está simulado a nivel HTTP: se usa el SDK real, sin red. SQLite en
+memoria. Ejecutar:  python -m unittest tests.test_interpretar
+"""
+import json
+import os
+import sys
+import time
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("DATABASE_URL", "postgresql://dummy:dummy@localhost/dummy")
+os.environ["PAGOOK_ENTORNO"] = "desarrollo"
+os.environ["ADMIN_TOKEN"] = "token-admin-de-prueba"
+
+import anthropic  # noqa: E402
+import httpx2  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.admin.db import Base, get_db  # noqa: E402
+import app.admin.models  # noqa: E402,F401
+from app.admin.models import Empresa  # noqa: E402
+from app.api import router_interpretar as ri  # noqa: E402
+from app.api.models_consulta_ia import ConsultaIA  # noqa: E402
+from app.api.models_webhook import Dispositivo  # noqa: E402
+from app.main import app  # noqa: E402
+from app.services import eliminacion  # noqa: E402
+from app.services import interprete_ia as ia  # noqa: E402
+
+TOKEN = "token-admin-de-prueba"
+URL = "/api/v1/app/interpretar"
+NO = {"entendido": False}
+CLAVE = "sk-ant-clave-de-prueba"
+PREGUNTA = {"texto": "¿cuánto me cayó desde que abrí?", "ahora": "2026-12-17T16:05:00-05:00",
+            "alias": ["mi esposo", "mis hijos"]}
+BUENA = {"entendido": True, "intencion": "total", "desde": "2026-12-17T06:00:00-05:00",
+         "hasta": "2026-12-17T16:05:00-05:00", "billetera": "todas", "persona": None, "monto": None,
+         "aclarar": None}
+
+
+class Base_(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        Base.metadata.create_all(self.engine)
+        self.Session = sessionmaker(bind=self.engine, autoflush=False)
+
+        def _db():
+            db = self.Session()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = _db
+        self.c = TestClient(app)
+        self.db = self.Session()
+        self.empresa = Empresa(pais_codigo="PE", razon_social="TAXI JUAN", nombre_comercial="Taxi Juan",
+                               slug="taxi-juan", estado_cuenta="activa")
+        self.db.add(self.empresa)
+        self.db.flush()
+        self.disp = [Dispositivo(empresa_id=self.empresa.id, token=f"tok-{i}", nombre=f"Cel {i}", activo=True)
+                     for i in (1, 2)]
+        self.db.add_all(self.disp)
+        self.db.commit()
+
+        self.pedidos = []
+        self.modelo = dict(BUENA)          # lo que «responde» el modelo
+        self.estado_http, self.stop, self.demora = 200, "end_turn", 0
+        self.sdk = anthropic.Anthropic(api_key=CLAVE, max_retries=0, http_client=anthropic.DefaultHttpxClient(
+            transport=httpx2.MockTransport(self._anthropic)))
+        for p in (mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": CLAVE}),
+                  mock.patch.object(ia, "_cliente", lambda: self.sdk)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        self.db.close()
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(self.engine)
+
+    def _anthropic(self, request):
+        self.pedidos.append(json.loads(request.content))
+        time.sleep(self.demora)
+        if self.estado_http != 200:
+            return httpx2.Response(self.estado_http, json={
+                "type": "error", "error": {"type": "api_error", "message": "eco " + PREGUNTA["texto"]}})
+        texto = self.modelo if isinstance(self.modelo, str) else json.dumps(self.modelo)
+        return httpx2.Response(200, json={
+            "id": "msg_1", "type": "message", "role": "assistant", "model": ia.MODELO,
+            "content": [{"type": "thinking", "thinking": "", "signature": "x"}, {"type": "text", "text": texto}],
+            "stop_reason": self.stop, "stop_sequence": None, "usage": {"input_tokens": 900, "output_tokens": 90}})
+
+    def preguntar(self, token="tok-1", **cambios):
+        r = self.c.post(URL, json={**PREGUNTA, **cambios}, headers={"X-Device-Token": token})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def filas(self):
+        self.db.expire_all()
+        return self.db.query(ConsultaIA).all()
+
+
+class InterpretarTest(Base_):
+    def test_formato_valido(self):
+        self.assertEqual(self.preguntar(), BUENA)
+        f, = self.filas()
+        self.assertEqual((f.dispositivo_id, f.entendido, f.fecha), (self.disp[0].id, True, ri._hoy_lima()))
+
+    def test_lo_que_se_envia_al_proveedor(self):
+        self.preguntar()
+        p, = self.pedidos
+        self.assertEqual(p["model"], "claude-haiku-5-5")
+        self.assertEqual(p["output_config"]["format"]["type"], "json_schema")
+        self.assertNotIn("temperature", p)      # este modelo la rechaza con 400
+        self.assertEqual(json.loads(p["messages"][0]["content"]), {
+            "pregunta": PREGUNTA["texto"], "ahora": "jueves 2026-12-17T16:05:00-05:00",
+            "etiquetas": PREGUNTA["alias"]})
+        self.assertNotIn("Taxi Juan", json.dumps(p))
+
+    def test_exige_token_de_dispositivo(self):
+        self.assertEqual(self.c.post(URL, json=PREGUNTA).status_code, 401)
+        self.assertEqual(self.c.post(URL, json=PREGUNTA, headers={"X-Device-Token": "x"}).status_code, 401)
+        self.assertEqual(self.pedidos, [])
+
+    def test_respuestas_invalidas_del_modelo(self):
+        casos = ["esto no es json", "[]", {"entendido": False}, {**BUENA, "entendido": "si"},
+                 {**BUENA, "intencion": "borrar"}, {**BUENA, "intencion": None}, {**BUENA, "billetera": "bcp"},
+                 {**BUENA, "desde": None}, {**BUENA, "desde": "ayer"}, {**BUENA, "hasta": "2026-12-16T00:00:00-05:00"},
+                 {**BUENA, "desde": "2026-12-18T00:00:00-05:00", "hasta": "2026-12-18T10:00:00-05:00"},
+                 {**BUENA, "monto": -5}, {**BUENA, "intencion": "quienes_monto"}]
+        for caso in casos:
+            with self.subTest(caso=caso):
+                self.modelo = caso
+                self.assertEqual(self.preguntar(), NO)
+        self.assertFalse(any(f.entendido for f in self.filas()))
+
+    def test_fechas_en_lima_y_nunca_en_el_futuro(self):
+        self.modelo = {**BUENA, "desde": "2026-12-17T11:00:00Z", "hasta": "2026-12-17T23:59:59-05:00"}
+        r = self.preguntar(ahora="2026-12-17T21:05:00Z")
+        self.assertEqual((r["desde"], r["hasta"]), ("2026-12-17T06:00:00-05:00", "2026-12-17T16:05:00-05:00"))
+
+    def test_monto_y_aclarar(self):
+        self.modelo = {**BUENA, "intencion": "quienes_monto", "monto": 8, "aclarar": " ¿De hoy o de ayer? "}
+        r = self.preguntar(texto="¿quién me yapeó 8 soles?")
+        self.assertEqual((r["monto"], r["aclarar"]), (8.0, "¿De hoy o de ayer?"))
+
+    def test_persona_solo_del_texto_o_de_las_etiquetas(self):
+        casos = [("¿me pagó Rosa Quispe hoy?", "rosa quispe", "Rosa Quispe"),
+                 ("¿cuánto mandó José?", "Jose", "José"),
+                 ("¿cuánto mandaron los chicos?", "Mis hijos", "mis hijos"),      # etiqueta
+                 ("¿me pagó Rosa hoy?", "Rosa Quispe", None),                     # apellido inventado
+                 ("¿cuánto mandó mi hermana?", "Carmen", None),                   # nombre inventado
+                 ("¿cuánto mandó Rosalía?", "Rosa", None),                        # no es la palabra completa
+                 ("¿cuánto cayó?", "  ", None)]
+        for texto, del_modelo, esperado in casos:
+            with self.subTest(texto=texto, persona=del_modelo):
+                self.modelo = {**BUENA, "persona": del_modelo}
+                r = self.preguntar(texto=texto)
+                if esperado is None:
+                    self.assertEqual(r, NO)
+                else:
+                    self.assertEqual(r["persona"], esperado)
+
+    def test_tiempo_maximo(self):
+        self.demora = 0.6
+        with mock.patch.object(ia, "TIEMPO_MAX_S", 0.1), self.assertLogs("pagook", "WARNING") as logs:
+            inicio = time.monotonic()
+            self.assertEqual(self.preguntar(), NO)
+            self.assertLess(time.monotonic() - inicio, 0.5)
+        self.assertIn("tiempo máximo", logs.output[0])
+        self.assertEqual(ia.TIEMPO_MAX_S, 4.0)
+        self.assertFalse(self.filas()[0].entendido)
+        time.sleep(0.6)      # deja terminar el hilo antes de cerrar la prueba
+
+    def test_fallas_del_proveedor(self):
+        for estado in (400, 401, 429, 500, 529):
+            with self.subTest(estado=estado):
+                self.estado_http = estado
+                self.assertEqual(self.preguntar(), NO)
+        self.assertEqual(len(self.pedidos), 5)       # sin reintentos
+        self.estado_http = 200
+        for stop in ("refusal", "max_tokens"):
+            with self.subTest(stop=stop):
+                self.stop = stop
+                self.assertEqual(self.preguntar(), NO)
+
+    def test_sin_clave(self):
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": " "}), self.assertLogs("pagook", "WARNING") as logs:
+            self.assertEqual(self.preguntar(), NO)
+        self.assertIn("falta ANTHROPIC_API_KEY", logs.output[0])
+        self.assertEqual((self.pedidos, self.filas()), ([], []))
+
+    def test_tope_diario_por_dispositivo(self):
+        self.db.add_all([ConsultaIA(fecha=ri._hoy_lima(), dispositivo_id=self.disp[0].id) for _ in range(29)])
+        self.db.add_all([ConsultaIA(fecha=ri._hoy_lima() - timedelta(days=1), dispositivo_id=self.disp[0].id)
+                         for _ in range(30)])
+        self.db.commit()
+        self.assertEqual(self.preguntar(), BUENA)           # la número 30 del día
+        self.assertEqual(self.preguntar(), NO)              # la 31 no llega al modelo
+        self.assertEqual(len(self.pedidos), 1)
+        self.assertEqual(self.preguntar(token="tok-2"), BUENA)
+
+    def test_texto_vacio_o_muy_largo_no_gasta(self):
+        self.assertEqual(self.preguntar(texto="  "), NO)
+        self.assertEqual(self.preguntar(texto="a" * 301), NO)
+        self.assertEqual((self.pedidos, self.filas()), ([], []))
+
+    def test_ni_la_base_ni_los_logs_tienen_la_pregunta(self):
+        self.assertEqual({c.name for c in ConsultaIA.__table__.columns},
+                         {"id", "fecha", "dispositivo_id", "entendido", "milisegundos"})
+        with self.assertLogs(level="INFO") as logs:
+            self.preguntar()
+            self.estado_http = 500                          # el error repite la pregunta
+            self.preguntar()
+        salida = "\n".join(logs.output)
+        self.assertIn("InternalServerError", salida)
+        for privado in ("cayó", "mis hijos", "esposo", CLAVE):
+            self.assertNotIn(privado, salida)
+
+    def test_eliminar_la_cuenta_borra_el_conteo(self):
+        self.preguntar()
+        conteos = eliminacion.eliminar_empresa(self.db, self.db.get(Empresa, self.empresa.id), "autoservicio")
+        self.db.commit()
+        self.assertEqual((conteos["consulta_ia"], self.filas()), (1, []))
+
+
+class AdminTest(Base_):
+    def test_resumen_por_dia(self):
+        hoy = ri._hoy_lima()
+        for dias, disp, ok, ms in ((0, 0, True, 1000), (0, 0, False, 2000), (0, 1, True, 3000), (1, 0, True, 500),
+                                   (40, 0, True, 1)):
+            self.db.add(ConsultaIA(fecha=hoy - timedelta(days=dias), dispositivo_id=self.disp[disp].id,
+                                   entendido=ok, milisegundos=ms))
+        self.db.commit()
+        d = self.c.get("/api/v1/admin/consultas-ia", headers={"X-Admin-Token": TOKEN}).json()
+        self.assertEqual([(x["consultas"], x["celulares"], x["porcentaje_entendido"], x["ms_promedio"])
+                          for x in d["por_dia"]], [(3, 2, 66.7, 2000), (1, 1, 100.0, 500)])
+        self.assertEqual((d["total"]["consultas"], d["total"]["porcentaje_entendido"]), (4, 75.0))
+        self.assertAlmostEqual(d["total"]["costo_usd_aprox"], 4 * ri.USD_POR_CONSULTA, places=4)
+
+    def test_solo_superadmin(self):
+        self.assertEqual(self.c.get("/api/v1/admin/consultas-ia").status_code, 401)
+        self.assertEqual(self.c.get("/admin/consultas-ia").status_code, 401)
+        self.c.post("/admin/acceso", data={"token": TOKEN, "destino": "/admin/consultas-ia"})
+        r = self.c.get("/admin/consultas-ia")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("__", r.text.split("<script>")[0])
+        self.assertNotIn(CLAVE, r.text)
+
+
+class PrivacidadTest(unittest.TestCase):
+    def test_la_politica_explica_microfono_e_ia(self):
+        fuente = Path("docs/legal/privacidad.md").read_text(encoding="utf-8")
+        for frase in ("El micrófono se usa solo para escuchar tu pregunta", "PagoOK no guarda el texto de la pregunta",
+                      "Anthropic", "hasta 30 días", "No se envían tus pagos"):
+            self.assertIn(frase, fuente)
+
+
+if __name__ == "__main__":
+    unittest.main()
