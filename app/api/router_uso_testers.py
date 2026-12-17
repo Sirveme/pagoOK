@@ -4,6 +4,7 @@
   GET  /api/v1/admin/testers-uso                        JSON (cookie o X-Admin-Token)
   GET  /admin/testers-uso.csv                           CSV  (queda en el log de auditoría)
   POST /api/v1/admin/testers-uso/{empresa_id}/contacto  {"acepta": true|false} (auditado)
+  POST /api/v1/admin/empresas/{empresa_id}/cortesia     {"cortesia": true|false} (zWeb-21, auditado)
 
 Cálculo en app/services/uso_testers.py. El único dato que escribe es
 empresa.acepta_contacto («No contactar»). Sin textos de notificaciones ni
@@ -24,7 +25,7 @@ from app.admin.db import get_db
 from app.admin.estilo_oscuro import CSS_BASE
 from app.admin.models import Empresa
 from app.api.router_embudo_admin import _NAV, _autorizar, _json_script, auditar
-from app.services import uso_testers
+from app.services import cuenta_empresa, uso_testers
 
 router = APIRouter(tags=["admin-testers-uso"])
 
@@ -79,6 +80,39 @@ async def uso_contacto(empresa_id: int, request: Request,
     auditar(request, x_admin_token, "testers-uso: preferencia de contacto", empresa=empresa_id,
             acepta="si" if data["acepta"] else "no")
     return {"empresa_id": empresa_id, "acepta_contacto": data["acepta"]}
+
+
+@router.post("/api/v1/admin/empresas/{empresa_id}/cortesia")
+async def empresa_cortesia(empresa_id: int, request: Request,
+                           x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+                           db: Session = Depends(get_db)):
+    """zWeb-21: {"cortesia": true} pasa la empresa a Cortesía (sin vencimiento,
+    sin contador ni avisos de pago); false la devuelve a una prueba nueva de
+    7 días. Solo superadmin, auditado."""
+    _autorizar(request, x_admin_token)
+    if "application/json" not in (request.headers.get("content-type") or ""):
+        raise HTTPException(415, "Se espera JSON")
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(400, "JSON inválido")
+    if not isinstance(data, dict) or not isinstance(data.get("cortesia"), bool):
+        raise HTTPException(400, "Falta 'cortesia' (true o false)")
+    e = db.get(Empresa, empresa_id)
+    if e is None:
+        raise HTTPException(404, "No encontrada")
+    try:
+        if data["cortesia"]:
+            cuenta_empresa.dar_cortesia(e)
+        else:
+            cuenta_empresa.quitar_cortesia(e)
+    except cuenta_empresa.CuentaError as exc:
+        raise HTTPException(409, str(exc))
+    db.commit()
+    auditar(request, x_admin_token, "cuenta: cortesía", empresa=empresa_id,
+            cortesia="si" if data["cortesia"] else "no")
+    return {"empresa_id": empresa_id, "estado_cuenta": e.estado_cuenta,
+            "cuenta_texto": uso_testers.texto_cuenta(e)}
 
 
 @router.get("/admin/testers-uso", response_class=HTMLResponse)
@@ -173,6 +207,20 @@ async function contacto(id, acepta){
   if (r.ok) location.reload();
   else alert(r.status === 503 ? "Falta correr el SQL de acepta_contacto." : "No se pudo guardar.");
 }
+async function cortesia(id, dar){
+  const msg = dar ? "¿Pasar esta cuenta a Cortesía? No vence y la app no muestra contador ni avisos de pago."
+                  : "¿Quitar la Cortesía? La cuenta vuelve a una prueba nueva de 7 días.";
+  if (!confirm(msg)) return;
+  const r = await fetch("/api/v1/admin/empresas/"+id+"/cortesia", {method:"POST", credentials:"same-origin",
+    headers:{"Content-Type":"application/json"}, body: JSON.stringify({cortesia: dar})});
+  if (r.ok) location.reload();
+  else { let d = {}; try { d = await r.json(); } catch(e) {} alert(d.detail || "No se pudo guardar."); }
+}
+function cuenta(c){
+  const es = c.estado_cuenta === "cortesia";
+  return esc(c.cuenta_texto || "—") + '<br><button type="button" class="chico" onclick="cortesia('+c.empresa_id+','+(!es)+')">' +
+    (es ? "Quitar cortesía" : "Dar cortesía") + '</button>';
+}
 function accion(c){
   if (!c.acepta_contacto)
     return '<span class="nocontactar">No contactar</span>' +
@@ -185,7 +233,7 @@ function accion(c){
 }
 document.getElementById("tabla").innerHTML =
   "<thead><tr><th>Nombre</th><th>WhatsApp</th><th>Rubro</th><th>Celular</th><th>Calificación</th>" +
-  "<th class='num'>Pagos reales</th><th class='num'>Días con pagos</th><th class='num'>Total recibido</th><th>Último pago</th><th>Contacto</th></tr></thead><tbody>" +
+  "<th class='num'>Pagos reales</th><th class='num'>Días con pagos</th><th class='num'>Total recibido</th><th>Último pago</th><th>Cuenta</th><th>Contacto</th></tr></thead><tbody>" +
   (datos.cuentas.length ? datos.cuentas.map(c =>
     "<tr><td>"+esc(c.nombre)+(c.empresa && c.empresa !== c.nombre ? "<small>"+esc(c.empresa)+"</small>" : "")+"<small>registro "+esc(c.registro_lima||"?")+"</small></td>" +
     "<td class='cel'>"+(c.whatsapp ? esc(c.whatsapp) : SD)+"</td>" +
@@ -196,8 +244,9 @@ document.getElementById("tabla").innerHTML =
     "<td class='num'>"+c.dias_con_pagos+" / "+u.dias_ventana+"</td>" +
     "<td class='num'>"+(c.total_recibido ? esc(c.total_recibido) : SD)+"</td>" +
     "<td>"+(c.ultimo_pago_lima ? esc(c.ultimo_pago_lima) : SD)+"</td>" +
+    "<td>"+cuenta(c)+"</td>" +
     "<td>"+accion(c)+"</td></tr>"
-  ).join("") : "<tr><td colspan='10' class='vacio'>Sin cuentas con estos filtros.</td></tr>") + "</tbody>";
+  ).join("") : "<tr><td colspan='11' class='vacio'>Sin cuentas con estos filtros.</td></tr>") + "</tbody>";
 const notas = [
   "Calificación: «Inactivo» si no tiene equipo o su último heartbeat tiene más de "+u.dias_inactivo+" días (va primero) · " +
   "«Lo necesita»: ≥ "+u.necesita_pagos_por_dia+" pagos por día de uso en ≥ "+u.necesita_dias+" días · " +

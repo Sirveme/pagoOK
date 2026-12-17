@@ -21,6 +21,11 @@ class Dispositivo(Base):
     # conectar. NULL = sin caída avisada; se limpia al volver a conectarse.
     # Garantiza "un solo aviso por caída" y persiste entre reinicios.
     alerta_caida_en = Column(DateTime)
+    # zWeb-21: desde cuándo el celular reporta el lector de notificaciones
+    # desconectado o el permiso de notificaciones denegado (lo fija el
+    # heartbeat; NULL cuando vuelve a estar bien). Es el inicio del incidente
+    # para el aviso por WhatsApp. sql/avisos_desconexion_2026-12.sql
+    sin_escucha_desde = Column(DateTime(timezone=True))
     # Último pago que el SERVIDOR capturó desde las notificaciones de este
     # equipo (se escribe en /notificaciones/inbound al parsear un pago).
     # Distinto de device_estado_actual.ultimo_pago_bancario, que es lo que la

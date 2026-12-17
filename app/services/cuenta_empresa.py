@@ -20,7 +20,13 @@ PRUEBA = "prueba"
 ACTIVA = "activa"
 VENCIDA = "vencida"
 SUSPENDIDA = "suspendida"
-ESTADOS = (PRUEBA, ACTIVA, VENCIDA, SUSPENDIDA)
+# zWeb-21: cuenta de cortesía (familia, testers de la prueba cerrada). No vence,
+# no tiene contador de días ni ningún aviso de pago. Solo la asigna el
+# superadmin (/admin/testers-uso). Hacia la app y el panel se informa como
+# "activa" (+ cortesia=true): así las versiones actuales de la app, que no
+# conocen este estado, no muestran contador ni aviso.
+CORTESIA = "cortesia"
+ESTADOS = (PRUEBA, ACTIVA, VENCIDA, SUSPENDIDA, CORTESIA)
 
 # Estados en los que el panel queda en solo lectura, la consulta responde 402
 # y los webhooks se retienen en cola.
@@ -115,6 +121,8 @@ def dias_restantes(empresa, ahora: datetime | None = None) -> int | None:
 def info_cuenta(db: Session | None, empresa, ahora: datetime | None = None) -> dict:
     """Bloque `cuenta` del heartbeat y del panel."""
     estado = refrescar_estado(db, empresa, ahora)
+    if estado == CORTESIA:
+        return {"estado": ACTIVA, "dias_restantes": None, "puede_ampliar": False, "cortesia": True}
     dias = dias_restantes(empresa, ahora)
     return {
         "estado": estado,
@@ -146,6 +154,21 @@ def ampliar_prueba(db: Session, empresa, ahora: datetime | None = None) -> dict:
 def activar(empresa) -> None:
     empresa.estado_cuenta = ACTIVA
     empresa.prueba_fin = None
+
+
+def dar_cortesia(empresa) -> None:
+    """Cuenta de cortesía: sin vencimiento, sin contador y sin avisos de pago."""
+    if nunca_vence(empresa):
+        raise CuentaError("Esta cuenta siempre está activa; no necesita cortesía.")
+    empresa.estado_cuenta = CORTESIA
+    empresa.prueba_fin = None
+
+
+def quitar_cortesia(empresa, ahora: datetime | None = None) -> None:
+    """Vuelve a una prueba nueva de DIAS_PRUEBA días (no la deja vencida de golpe)."""
+    if (empresa.estado_cuenta or "") != CORTESIA:
+        raise CuentaError("La cuenta no es de cortesía.")
+    iniciar_prueba(empresa, ahora)
 
 
 def suspender(empresa) -> None:

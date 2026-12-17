@@ -372,6 +372,13 @@ async def heartbeat(
     # Campos nuevos opcionales (consentimiento, país, bancos...): las apps
     # viejas no los envían y no pasa nada.
     guardar_campos_opcionales(dispositivo, data)
+    # zWeb-21: inicio del incidente "no escucha" (lector desconectado o sin
+    # permiso). Se fija una vez y se limpia cuando el celular vuelve a estar bien.
+    if incidentes.causa_desde_heartbeat(data):
+        if dispositivo.sin_escucha_desde is None:
+            dispositivo.sin_escucha_desde = _ahora_utc()
+    else:
+        dispositivo.sin_escucha_desde = None
     db.commit()
 
     # 3b) Zombies y alarmas con fecha (zWeb-11). Va DESPUÉS del commit y
@@ -502,7 +509,8 @@ def estado_conexion(minutos: Optional[float]) -> str:
 
 def _estado_unico(minutos: Optional[float], reportado: Optional[str],
                   listener_conectado: Optional[bool] = None,
-                  avisos_no_reconocidos: int = 0) -> tuple[str, str]:
+                  avisos_no_reconocidos: int = 0,
+                  permiso_notificaciones: Optional[bool] = None) -> tuple[str, str]:
     """Un solo estado por equipo: el peor entre la conexión, el lector de
     notificaciones y lo que el propio equipo reportó. Devuelve (estado, motivo).
 
@@ -515,9 +523,14 @@ def _estado_unico(minutos: Optional[float], reportado: Optional[str],
     no dar una falsa sensación de que todo está bien.
 
     Avisos de billetera sin interpretar (no_reconocido) recientes también dejan
-    el equipo en AMARILLO: pudo perderse un pago con un formato nuevo."""
+    el equipo en AMARILLO: pudo perderse un pago con un formato nuevo.
+
+    zWeb-21: el permiso de notificaciones denegado también es ROJO (la app no
+    puede trabajar), aunque el heartbeat sea reciente."""
     if minutos is None:
         return "rojo", "Nunca envió un heartbeat"
+    if permiso_notificaciones is False:
+        return "rojo", "PagoOK no tiene permiso de notificaciones"
     if listener_conectado is False:
         return "rojo", "El lector de notificaciones está desconectado"
     conexion = estado_conexion(minutos)
@@ -592,7 +605,8 @@ def _obtener_dispositivos(db: Session) -> dict:
         inactivo = referencia is None or (ahora - referencia).total_seconds() > DIAS_INACTIVO * 86400
         listener = dea.listener_conectado if dea else None
         avisos = no_rec.get(disp.id, 0)
-        estado, motivo = _estado_unico(minutos, dea.estado if dea else None, listener, avisos)
+        estado, motivo = _estado_unico(minutos, dea.estado if dea else None, listener, avisos,
+                                       dea.permiso_notificaciones if dea else None)
 
         dispositivos.append({
             "dispositivo_id": disp.id,
@@ -830,7 +844,8 @@ def dispositivos_estado_cliente(
         minutos = _minutos_desde(uh)
         listener = dea.listener_conectado if dea else None
         avisos = no_rec.get(disp.id, 0)
-        estado, motivo = _estado_unico(minutos, dea.estado if dea else None, listener, avisos)
+        estado, motivo = _estado_unico(minutos, dea.estado if dea else None, listener, avisos,
+                                       dea.permiso_notificaciones if dea else None)
         salida.append({
             "id": disp.id,
             "nombre": disp.nombre,

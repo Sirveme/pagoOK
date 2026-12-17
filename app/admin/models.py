@@ -110,10 +110,13 @@ class Empresa(Base):
     # se puede eliminar, suspender ni modificar desde el panel (igual que las
     # empresas demo). Solo debe existir UNA (el slug revision-play del seed).
     es_cuenta_revision = Column(Boolean, default=False, nullable=False, server_default="false")
+    # zWeb-21: el dueño recibe un WhatsApp si un celular deja de escuchar pagos
+    # (interruptor del panel, activado por defecto). sql/avisos_desconexion_2026-12.sql
+    avisar_desconexion = Column(Boolean, default=True, nullable=False, server_default="true")
     # --- Multi-empresa (sql/multiempresa_2026-10.sql) ---
     # `pais` del contrato = pais_codigo (ISO alfa-2). Tipo de id fiscal: RUC, RFC, NIT...
     id_fiscal_tipo = Column(String(10))
-    # prueba | activa | vencida | suspendida. Una empresa NUEVA nace en prueba
+    # prueba | activa | vencida | suspendida | cortesia. Una empresa NUEVA nace en prueba
     # de 7 días; ver app/services/cuenta_empresa.py (vencimiento perezoso).
     estado_cuenta = Column(String(12), nullable=False, default="prueba")
     prueba_inicio = Column(DateTime(timezone=True), default=lambda: _ahora_utc())

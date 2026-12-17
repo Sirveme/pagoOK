@@ -24,6 +24,7 @@ from app.api.router_acceso_app import router as router_acceso_app
 from app.api.router_registros_admin import router as router_registros_admin
 from app.api.router_embudo_admin import router as router_embudo_admin
 from app.api.router_uso_testers import router as router_uso_testers
+from app.api.router_avisos_admin import router as router_avisos_admin
 from app.api.router_panel import router as router_panel
 from app.api.router_privacidad import router as router_privacidad
 from app.api.router_terminos import router as router_terminos
@@ -151,6 +152,8 @@ app.include_router(router_registros_admin)
 app.include_router(router_embudo_admin)
 # zWeb-19: /admin/testers-uso (calificación por uso, solo superadmin).
 app.include_router(router_uso_testers)
+# zWeb-21: /admin/avisos (avisos por WhatsApp de celular sin escuchar, solo superadmin).
+app.include_router(router_avisos_admin)
 app.include_router(router_panel)
 # /privacidad, /privacidad.txt, /eliminar-cuenta, /panel/eliminar, /admin/eliminaciones
 # (también ANTES del comodín /{slug}).

@@ -41,7 +41,7 @@ from app.admin.models import Empresa
 from app.api.models_device import DeviceEstadoActual
 from app.api.models_multiempresa import Membresia, Usuario
 from app.api.models_webhook import Dispositivo, PagoDetectado
-from app.services import registro_paises
+from app.services import cuenta_empresa, registro_paises
 from app.services.embudo_testers import celulares_prueba
 from app.services.metricas_testers import empresa_excluida
 
@@ -159,6 +159,20 @@ def fijar_acepta_contacto(db: Session, empresa_id: int, acepta: bool) -> bool:
         return False
 
 
+def texto_cuenta(e: Empresa, ahora: Optional[datetime] = None) -> str:
+    """'Cortesía', 'Prueba · 2 días', 'Vencida', 'Activa', 'Suspendida' (sin
+    modificar la empresa: no usa refrescar_estado)."""
+    estado = e.estado_cuenta or cuenta_empresa.PRUEBA
+    if estado == cuenta_empresa.CORTESIA:
+        return "Cortesía"
+    if estado == cuenta_empresa.PRUEBA:
+        dias = cuenta_empresa.dias_restantes(e, ahora)
+        if dias == 0:
+            return "Vencida"
+        return f"Prueba · {dias} día{'s' if dias != 1 else ''}" if dias is not None else "Prueba"
+    return {"activa": "Activa", "vencida": "Vencida", "suspendida": "Suspendida"}.get(estado, estado)
+
+
 # ---------------------------------------------------------------- cálculo
 
 def _pago_real():
@@ -263,6 +277,9 @@ def calcular(db: Session, calificacion: Optional[str] = None, rubro: Optional[st
             "total_recibido": formatear_total(dict(p["totales"])),
             "ultimo_pago_lima": _lima(ultimo_pago.get(e.id)),
             "acepta_contacto": acepta,
+            # zWeb-21: tipo de cuenta (Cortesía la asigna el superadmin desde esta página).
+            "estado_cuenta": e.estado_cuenta,
+            "cuenta_texto": texto_cuenta(e, ahora),
             "saludo": mensaje if acepta else None,
             "whatsapp_url": enlace_whatsapp(u.celular if u else None, mensaje) if acepta else None,
         })

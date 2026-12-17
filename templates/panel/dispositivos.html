@@ -19,14 +19,23 @@
 
 <div class="tarjeta">
   <h2>Celulares vinculados</h2>
-  <table><thead><tr><th>Equipo</th><th>Estado</th><th>Último reporte</th><th>App</th></tr></thead>
+  <label class="interruptor">
+    <input type="checkbox" id="avisos" onchange="cambiarAvisos(this.checked)">
+    <span>Avisarme por WhatsApp si mi celular deja de escuchar pagos</span>
+  </label>
+  <p class="mute" id="avisosEstado"></p>
+  <table><thead><tr><th>Equipo</th><th>Estado</th><th>App</th><th></th></tr></thead>
     <tbody id="tabla"><tr><td colspan="4" class="mute">Cargando…</td></tr></tbody></table>
+  <p class="mute" style="margin-top:10px">Verde: reportó hace menos de 20 min · Amarillo: entre 20 y 45 min, o necesita revisión ·
+     Rojo: más de 45 min sin reportar, o sin acceso a las notificaciones · Inactivo: más de 7 días sin reportar.</p>
+  <p class="mute" style="margin-top:6px"><a href="#" id="verDesactivados" class="oculto" onclick="alternarDesactivados(event)"></a></p>
 </div>
 {% endblock %}
 {% block scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+let datos = null, mostrarDesactivados = false;
 async function generarCodigo() {
   $("error").textContent = "";
   const r = await api("/api/v1/panel/dispositivos/codigo", { method: "POST" });
@@ -38,15 +47,45 @@ async function generarCodigo() {
                                            colorDark: "#1a0303", colorLight: "#fef3d7" });
   $("cajaCodigo").classList.remove("oculto");
 }
+function fila(d) {
+  return "<tr><td>" + esc(d.nombre) + "</td>" +
+    "<td><span class='chip " + esc(d.estado) + "'>" + esc(d.estado_texto) + "</span>" +
+    "<br><span class='mute'>" + esc(d.texto) + "</span>" +
+    (d.estado !== "verde" && d.motivo ? "<br><span class='mute'>" + esc(d.motivo) + "</span>" : "") + "</td>" +
+    "<td>" + esc(d.app_version || "—") + "</td>" +
+    "<td>" + (d.activo ? "<button class='btn peligro' onclick='desactivar(" + d.id + ")'>Desactivar</button>" : "") +
+    "</td></tr>";
+}
+function pintar() {
+  const activos = datos.dispositivos.filter(d => d.activo);
+  const desactivados = datos.dispositivos.filter(d => !d.activo);
+  const lista = mostrarDesactivados ? activos.concat(desactivados) : activos;
+  $("tabla").innerHTML = lista.map(fila).join("") ||
+    "<tr><td colspan='4' class='mute'>Aún no hay celulares vinculados.</td></tr>";
+  const enlace = $("verDesactivados");
+  enlace.classList.toggle("oculto", desactivados.length === 0);
+  enlace.textContent = mostrarDesactivados ? "Ocultar desactivados" : "Ver desactivados (" + desactivados.length + ")";
+  $("avisos").checked = !!datos.avisos_whatsapp;
+}
+function alternarDesactivados(ev) { ev.preventDefault(); mostrarDesactivados = !mostrarDesactivados; pintar(); }
 async function cargar() {
   const r = await api("/api/v1/panel/dispositivos");
   if (!r.ok) { $("tabla").innerHTML = "<tr><td colspan='4'>" + esc(errorDe(r)) + "</td></tr>"; return; }
-  $("tabla").innerHTML = r.datos.dispositivos.map(d =>
-    "<tr><td>" + esc(d.nombre) + (d.activo ? "" : " <span class='chip'>desactivado</span>") + "</td>" +
-    "<td><span class='chip " + esc(d.estado || "") + "'>" + esc(d.estado || "sin datos") + "</span></td>" +
-    "<td>" + esc(d.ultimo_heartbeat ? d.ultimo_heartbeat.replace("T", " ").slice(0, 16) : "—") + "</td>" +
-    "<td>" + esc(d.app_version || "—") + "</td></tr>").join("") ||
-    "<tr><td colspan='4' class='mute'>Aún no hay celulares vinculados.</td></tr>";
+  datos = r.datos;
+  pintar();
+}
+async function desactivar(id) {
+  if (!confirm("Este celular dejará de enviar pagos a " + datos.empresa + ". ¿Continuar?")) return;
+  const r = await api("/api/v1/panel/dispositivos/" + id + "/desactivar", { method: "POST" });
+  if (!r.ok) { alert(errorDe(r)); return; }
+  cargar();
+}
+async function cambiarAvisos(activo) {
+  $("avisosEstado").textContent = "";
+  const r = await api("/api/v1/panel/avisos", { method: "POST", body: JSON.stringify({ whatsapp: activo }) });
+  if (!r.ok) { $("avisos").checked = !activo; $("avisosEstado").textContent = errorDe(r); return; }
+  datos.avisos_whatsapp = activo;
+  $("avisosEstado").textContent = activo ? "Listo: te avisaremos por WhatsApp." : "Listo: no te enviaremos estos avisos.";
 }
 cargar();
 </script>

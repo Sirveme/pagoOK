@@ -17,6 +17,8 @@ API del panel (cookie de sesión; permisos por rol en el backend):
   GET    /api/v1/panel/reportes/movimientos.csv  reportes
   GET    /api/v1/panel/dispositivos              administrar
   POST   /api/v1/panel/dispositivos/codigo       administrar
+  POST   /api/v1/panel/dispositivos/{id}/desactivar  administrar (zWeb-21)
+  POST   /api/v1/panel/avisos  {whatsapp}         administrar (zWeb-21)
   POST   /api/v1/panel/invitaciones              administrar
   GET    /api/v1/panel/equipo                    administrar
   DELETE /api/v1/panel/equipo/{usuario_id}       administrar
@@ -392,8 +394,55 @@ def reporte_csv(
 
 # ---- Dispositivos y vinculación (dueño) ----
 
+ETIQUETA_ESTADO = {"verde": "Verde", "amarillo": "Amarillo", "rojo": "Rojo",
+                   "inactivo": "Inactivo", "desactivado": "Desactivado"}
+# Desde aquí (= umbral amarillo del admin) el texto dice "Sin reportar desde…".
+UMBRAL_TEXTO_SIN_REPORTE_MIN = 20
+
+
+def _fila_dispositivo(d: Dispositivo, e: DeviceEstadoActual | None, no_reconocidos: int,
+                      ahora: datetime) -> dict:
+    """Estado con la hora del ÚLTIMO REPORTE y los mismos umbrales que
+    /admin/dispositivos/estado (verde < 20 min, amarillo 20-45, rojo > 45,
+    inactivo > 7 días), más un texto claro ("Sin reportar desde ayer 15:36")."""
+    from app.api.router_device import _estado_unico, _minutos_desde
+    from app.services.alerta_dispositivos import diagnosticar, hora_relativa
+
+    uh = e.ultimo_heartbeat if e else None
+    diag = diagnosticar(ultimo_heartbeat=uh, creado_en=d.creado_en,
+                        listener_conectado=e.listener_conectado if e else None,
+                        permiso_notificaciones=e.permiso_notificaciones if e else None,
+                        sin_escucha_desde=d.sin_escucha_desde, ahora=ahora)
+    estado, motivo = _estado_unico(_minutos_desde(uh), e.estado if e else None,
+                                   e.listener_conectado if e else None, no_reconocidos,
+                                   e.permiso_notificaciones if e else None)
+    if not d.activo:
+        estado, motivo = "desactivado", "Desactivado: ya no envía pagos"
+    elif diag.inactivo:
+        estado, motivo = "inactivo", "Más de 7 días sin reportar"
+
+    if uh is None:
+        texto = "Nunca reportó"
+    elif diag.causa == "sin_permiso":
+        texto = f"Sin permiso de notificaciones desde {hora_relativa(diag.desde, ahora)}"
+    elif diag.causa == "lector_desconectado":
+        texto = f"No escucha notificaciones desde {hora_relativa(diag.desde, ahora)}"
+    elif _minutos_desde(uh) >= UMBRAL_TEXTO_SIN_REPORTE_MIN:
+        texto = f"Sin reportar desde {hora_relativa(uh, ahora)}"
+    else:
+        texto = f"Último reporte: {hora_relativa(uh, ahora)}"
+    return {
+        "id": d.id, "nombre": d.nombre, "activo": bool(d.activo),
+        "estado": estado, "estado_texto": ETIQUETA_ESTADO.get(estado, estado),
+        "motivo": motivo, "texto": texto,
+        "ultimo_heartbeat": a_iso_lima(uh) if uh else None,
+        "app_version": (e.app_version if e else None) or d.app_version,
+    }
+
+
 @router.get("/api/v1/panel/dispositivos")
 def panel_dispositivos(ctx: SesionCtx = Depends(requiere("administrar")), db: Session = Depends(get_db)):
+    from app.api.router_device import _conteo_no_reconocido
     filas = (
         db.query(Dispositivo, DeviceEstadoActual)
         .outerjoin(DeviceEstadoActual, DeviceEstadoActual.dispositivo_id == Dispositivo.id)
@@ -401,12 +450,50 @@ def panel_dispositivos(ctx: SesionCtx = Depends(requiere("administrar")), db: Se
         .order_by(Dispositivo.id.desc())
         .all()
     )
-    return {"dispositivos": [{
-        "id": d.id, "nombre": d.nombre, "activo": bool(d.activo),
-        "estado": e.estado if e else None,
-        "ultimo_heartbeat": a_iso_lima(e.ultimo_heartbeat) if e and e.ultimo_heartbeat else None,
-        "app_version": (e.app_version if e else None) or d.app_version,
-    } for d, e in filas]}
+    no_rec = _conteo_no_reconocido(db, [d.id for d, _ in filas if d.activo])
+    ahora = _ahora()
+    return {
+        "empresa": ctx.empresa.nombre_comercial or ctx.empresa.razon_social,
+        "avisos_whatsapp": getattr(ctx.empresa, "avisar_desconexion", True) is not False,
+        "dispositivos": [_fila_dispositivo(d, e, no_rec.get(d.id, 0), ahora) for d, e in filas],
+    }
+
+
+@router.post("/api/v1/panel/dispositivos/{dispositivo_id}/desactivar")
+def panel_desactivar_dispositivo(
+    dispositivo_id: int,
+    ctx: SesionCtx = Depends(requiere("administrar")),
+    db: Session = Depends(get_db),
+):
+    """Desactiva un celular de la empresa: su token deja de servir y no envía
+    más pagos. Permitido aun con la cuenta vencida (es una medida de
+    seguridad). Para volver, se vincula de nuevo con el flujo normal."""
+    d = (db.query(Dispositivo)
+         .filter(Dispositivo.id == dispositivo_id, Dispositivo.empresa_id == ctx.empresa.id).first())
+    if d is None:
+        raise HTTPException(404, "Celular no encontrado")
+    if d.activo:
+        d.activo = False
+        d.alerta_caida_en = None
+        db.commit()
+        logger.info(f"Dispositivo {d.id} desactivado desde el panel (empresa {ctx.empresa.id}, "
+                    f"usuario {ctx.usuario.id})")
+    return {"ok": True, "id": d.id, "activo": False}
+
+
+@router.post("/api/v1/panel/avisos")
+def panel_avisos(
+    payload: dict = Body(...),
+    ctx: SesionCtx = Depends(requiere("administrar")),
+    db: Session = Depends(get_db),
+):
+    """Interruptor «Avisarme por WhatsApp si mi celular deja de escuchar pagos».
+    Permitido aun con la cuenta vencida."""
+    if not isinstance(payload.get("whatsapp"), bool):
+        raise HTTPException(400, "Falta 'whatsapp' (true o false)")
+    ctx.empresa.avisar_desconexion = payload["whatsapp"]
+    db.commit()
+    return {"ok": True, "avisos_whatsapp": payload["whatsapp"]}
 
 
 @router.post("/api/v1/panel/dispositivos/codigo")

@@ -34,13 +34,25 @@ def telefono_e164(texto: str | None) -> str | None:
     return None
 
 
+def _componentes(parametros: list[str] | None) -> list[dict]:
+    if not parametros:
+        return []
+    return [{"type": "body", "parameters": [{"type": "text", "text": str(p)} for p in parametros]}]
+
+
 def enviar_plantilla(destino_e164: str, plantilla: str, parametros: list[str] | None = None) -> bool:
     """Envía una plantilla aprobada con sus variables {{1}}, {{2}}… en el body.
     Delega el POST en el cliente compartido del OTP. False si falta algo."""
     if not (destino_e164 and plantilla):
         return False
-    componentes = []
-    if parametros:
-        componentes = [{"type": "body",
-                        "parameters": [{"type": "text", "text": str(p)} for p in parametros]}]
-    return otp.enviar_plantilla_whatsapp(destino_e164, plantilla, IDIOMA, componentes)
+    return otp.enviar_plantilla_whatsapp(destino_e164, plantilla, IDIOMA, _componentes(parametros))
+
+
+def enviar_plantilla_detalle(destino_e164: str, plantilla: str, parametros: list[str] | None = None,
+                             idioma: str | None = None) -> dict:
+    """Como enviar_plantilla, pero devuelve {"ok", "status", "error", "message_id"}."""
+    if not (destino_e164 and plantilla):
+        return {"ok": False, "status": None, "error": {"message": "Falta la plantilla o el destino"},
+                "message_id": None}
+    return otp.enviar_plantilla_whatsapp_detalle(destino_e164, plantilla, idioma or IDIOMA,
+                                                 _componentes(parametros))

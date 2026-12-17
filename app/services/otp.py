@@ -127,7 +127,12 @@ def enviar_plantilla_whatsapp_detalle(celular_e164: str, plantilla: str, idioma:
         logger.error(f"WhatsApp: error de red ({type(exc).__name__})")
         return {"ok": False, "status": None, "error": {"message": f"error de red ({type(exc).__name__})"}}
     if 200 <= r.status_code < 300:
-        return {"ok": True, "status": r.status_code, "error": None}
+        # Id del mensaje que asigna Meta (wamid...): sirve para rastrear la entrega.
+        try:
+            message_id = (r.json().get("messages") or [{}])[0].get("id")
+        except Exception:
+            message_id = None
+        return {"ok": True, "status": r.status_code, "error": None, "message_id": message_id}
     err = _extraer_error_meta(r.text)
     # Registro detallado para diagnóstico (nunca el token ni el código):
     logger.error(

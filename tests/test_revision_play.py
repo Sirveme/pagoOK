@@ -2,7 +2,7 @@
 
   - No vence ni se puede suspender.
   - No se puede eliminar.
-  - No genera alertas de celular caído.
+  - No genera avisos de celular sin escuchar (zWeb-21).
   - Acceso al panel del revisor: celular ficticio + código fijo (hash), sin OTP.
 
 Ejecutar:  python -m unittest tests.test_revision_play
@@ -95,15 +95,24 @@ class TestProtecciones(RevisionBase):
 
 class TestAlertaCaida(RevisionBase):
     def test_no_alerta_a_la_cuenta_de_revision(self):
-        caido = datetime.utcnow() - timedelta(minutes=40)
-        d_rev = Dispositivo(empresa_id=self.rev.id, token="tok_rev", nombre="Cel rev",
-                            activo=True, ultimo_ping=caido)
-        d_norm = Dispositivo(empresa_id=self.normal.id, token="tok_norm", nombre="Cel norm",
-                             activo=True, ultimo_ping=caido)
-        self.db.add_all([d_rev, d_norm])
+        from app.api.models_device import DeviceEstadoActual
+        caido = datetime.utcnow() - timedelta(minutes=60)
+        ids = []
+        for emp, tok in ((self.rev, "tok_rev"), (self.normal, "tok_norm")):
+            u = Usuario(nombre="Dueño " + tok, celular="+5191234567" + str(len(ids)), activo=True)
+            d = Dispositivo(empresa_id=emp.id, token=tok, nombre="Cel " + tok, activo=True,
+                            creado_en=caido - timedelta(days=1))
+            self.db.add_all([u, d])
+            self.db.flush()
+            self.db.add(Membresia(usuario_id=u.id, empresa_id=emp.id, rol="dueno", activo=True))
+            self.db.add(DeviceEstadoActual(dispositivo_id=d.id, estado="verde", ultimo_heartbeat=caido,
+                                           listener_conectado=True, permiso_notificaciones=True))
+            ids.append(d.id)
+        d_rev, d_norm = (self.db.get(Dispositivo, i) for i in ids)
         self.db.commit()
 
-        alerta.revisar(self.db, ahora=datetime.utcnow(), enviar=lambda *a, **k: True)
+        with mock.patch.dict(os.environ, {"WA_PLANTILLA_DESCONEXION": "pagook_desconexion"}):
+            alerta.revisar(self.db, enviar=lambda *a, **k: {"ok": True, "message_id": "wamid.1"})
         self.db.expire_all()
         # La cuenta de revisión no se marca como caída; la normal sí.
         self.assertIsNone(self.db.get(Dispositivo, d_rev.id).alerta_caida_en)

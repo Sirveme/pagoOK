@@ -1,131 +1,256 @@
-"""Aviso al dueño cuando su celular de PagoOK deja de conectarse.
+"""Aviso por WhatsApp al dueño cuando un celular deja de escuchar pagos (zWeb-21).
 
-Si un dispositivo ACTIVO no da señales de vida (ni heartbeat del guardián ni
-notificaciones) en 30 min, se le manda UN WhatsApp al dueño de la empresa. Al
-volver a conectarse, otro WhatsApp. Un solo aviso por caída y uno por regreso:
-el estado se guarda en `dispositivo.alerta_caida_en` (persiste entre reinicios).
+Reemplaza al aviso de caída/regreso de octubre (WA_PLANTILLA_CAIDA /
+WA_PLANTILLA_REGRESO), que nunca llegó a tener plantilla aprobada.
 
+Cuándo se envía (revisar):
+  - Un dispositivo ACTIVO lleva UMBRAL_AVISO (45 min) o más sin escuchar, por
+    cualquiera de estas causas (diagnosticar):
+      sin_heartbeat        no reporta hace más de 45 min (o nunca reportó)
+      lector_desconectado  Android desconectó el lector de notificaciones
+      sin_permiso          PagoOK no tiene permiso de notificaciones
+    Para las dos últimas, el reloj corre desde `dispositivo.sin_escucha_desde`
+    (lo fija el heartbeat); para la primera, desde el último reporte.
+  - Un solo aviso por incidente: se marca `dispositivo.alerta_caida_en`. El
+    incidente termina cuando el celular vuelve a VERDE (reporta hace menos de
+    20 min, con el lector y el permiso bien); ahí se limpia la marca.
+  - Como máximo un aviso cada TOPE_ENTRE_AVISOS (12 h) por dispositivo.
+  - A cualquier hora (hay taxistas que trabajan de madrugada).
+
+No se envía: a dispositivos desactivados ni inactivos (más de 7 días sin
+reportar), a la cuenta de revisión de Google Play, a dueños con número en
+CELULARES_PRUEBA, ni si el dueño apagó los avisos (empresa.avisar_desconexion).
+
+Cómo: plantilla de utilidad aprobada en Meta, nombre en WA_PLANTILLA_DESCONEXION,
+idioma "es". {{1}} nombre del negocio, {{2}} modelo del celular, {{3}} hora
+desde la que dejó de escuchar ("hoy 10:20", "ayer 18:05", hora de Lima).
+Mismo token y número de PagoOK que el OTP. Si falta la variable, no se envía
+nada y queda un WARNING en el log (uno por hora); si Meta rechaza el envío
+(p. ej. plantilla no aprobada), queda un WARNING, el intento se registra con
+resultado "error" y se reintenta pasada REINTENTO_TRAS_ERROR.
+
+Cada intento queda en la tabla aviso_desconexion (/admin/avisos).
 Thread de fondo, best-effort: cualquier error se loguea y nunca tumba la app.
-La lógica de decisión (`evaluar`) es pura y está cubierta por tests.
 """
 from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
 from app.admin.db import db_session
 from app.admin.models import Empresa
+from app.api.models_aviso import AvisoDesconexion
 from app.api.models_device import DeviceEstadoActual
+from app.api.models_multiempresa import Membresia, Usuario
 from app.api.models_webhook import Dispositivo
 from app.services import whatsapp
 
 logger = logging.getLogger("pagook")
 TZ_LIMA = ZoneInfo("America/Lima")
 
-UMBRAL_CAIDA = timedelta(minutes=30)
+UMBRAL_AVISO = timedelta(minutes=45)        # mismo umbral que el rojo del admin
+UMBRAL_VERDE = timedelta(minutes=20)        # verde: reportó hace menos de esto
+DIAS_INACTIVO = 7
+TOPE_ENTRE_AVISOS = timedelta(hours=12)
+REINTENTO_TRAS_ERROR = timedelta(hours=1)
+VAR_PLANTILLA = "WA_PLANTILLA_DESCONEXION"
+IDIOMA = "es"
 INTERVALO_REVISION_SEG = 120      # revisa cada 2 min
-# Con varios workers (Gunicorn/uvicorn), solo UNO debe revisar por vuelta. Se usa
-# un advisory lock de PostgreSQL con esta clave fija; los demás workers la saltan.
+# Con varios workers, solo UNO revisa por vuelta (advisory lock de PostgreSQL).
 LOCK_KEY = 823641
-# plantilla_key -> variable de entorno con el nombre real de la plantilla en Meta
-_PLANTILLAS = {"caida": "WA_PLANTILLA_CAIDA", "regreso": "WA_PLANTILLA_REGRESO"}
+
+CAUSAS = {
+    "sin_heartbeat": "Sin reportar",
+    "lector_desconectado": "Lector de notificaciones desconectado",
+    "sin_permiso": "Sin permiso de notificaciones",
+}
 
 
-def _a_naive_utc(dt: datetime | None) -> datetime | None:
+# ---------------------------------------------------------------- utilidades
+
+def _utc(dt: Optional[datetime]) -> Optional[datetime]:
     if dt is None:
         return None
-    if dt.tzinfo is not None:
-        return dt.astimezone(timezone.utc).replace(tzinfo=None)
-    return dt
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
-def ultimo_contacto(ultimo_ping: datetime | None, ultimo_heartbeat: datetime | None) -> datetime | None:
-    """La señal de vida más reciente entre la notificación y el heartbeat (UTC naive)."""
-    señales = [d for d in (_a_naive_utc(ultimo_ping), _a_naive_utc(ultimo_heartbeat)) if d]
-    return max(señales) if señales else None
-
-
-def evaluar(activo: bool, ultimo: datetime | None, alerta_caida_en: datetime | None,
-            ahora: datetime, umbral: timedelta = UMBRAL_CAIDA) -> str | None:
-    """Decisión pura: 'caida', 'regreso' o None.
-
-    - 'caida'   : está caído (sin señal > umbral, o nunca) y aún NO se avisó.
-    - 'regreso' : volvió (señal reciente) y había una caída avisada pendiente.
-    """
-    if not activo:
-        return None
-    caido = ultimo is None or (ahora - ultimo) > umbral
-    if caido and alerta_caida_en is None:
-        return "caida"
-    if not caido and alerta_caida_en is not None:
-        return "regreso"
-    return None
-
-
-def _hora_lima(dt: datetime | None) -> str:
+def hora_relativa(dt: Optional[datetime], ahora: Optional[datetime] = None) -> Optional[str]:
+    """'hoy 10:20', 'ayer 18:05' o '12/12 09:30' (hora de Lima)."""
+    dt = _utc(dt)
     if dt is None:
-        return "—"
-    return dt.replace(tzinfo=timezone.utc).astimezone(TZ_LIMA).strftime("%H:%M")
+        return None
+    local = dt.astimezone(TZ_LIMA)
+    hoy = (_utc(ahora) or datetime.now(timezone.utc)).astimezone(TZ_LIMA).date()
+    if local.date() == hoy:
+        return f"hoy {local:%H:%M}"
+    if local.date() == hoy - timedelta(days=1):
+        return f"ayer {local:%H:%M}"
+    return f"{local:%d/%m} {local:%H:%M}"
 
 
-def _enviar_real(destino_e164: str | None, plantilla_key: str, parametros: list[str]) -> bool:
-    """Mapea 'caida'/'regreso' a la plantilla de Meta y la envía. False si falta algo."""
-    if not destino_e164:
-        return False
-    nombre = os.getenv(_PLANTILLAS[plantilla_key], "").strip()
-    return whatsapp.enviar_plantilla(destino_e164, nombre, parametros)
+@dataclass
+class Diagnostico:
+    causa: Optional[str]          # sin_heartbeat | lector_desconectado | sin_permiso | None
+    desde: Optional[datetime]     # desde cuándo no escucha (UTC aware)
+    verde: bool                   # escucha bien y reportó hace menos de 20 min
+    inactivo: bool                # más de 7 días sin reportar
 
 
-def revisar(db, ahora: datetime | None = None, enviar=None) -> dict:
-    """Revisa todos los dispositivos activos y envía los avisos que correspondan.
+def diagnosticar(*, ultimo_heartbeat: Optional[datetime], creado_en: Optional[datetime],
+                 listener_conectado: Optional[bool], permiso_notificaciones: Optional[bool],
+                 sin_escucha_desde: Optional[datetime], ahora: datetime) -> Diagnostico:
+    """Decisión pura: ¿el celular está escuchando pagos? ¿desde cuándo no?"""
+    ahora = _utc(ahora)
+    uh = _utc(ultimo_heartbeat)
+    referencia = uh or _utc(creado_en)
+    inactivo = referencia is None or (ahora - referencia) > timedelta(days=DIAS_INACTIVO)
+    if permiso_notificaciones is False or listener_conectado is False:
+        causa = "sin_permiso" if permiso_notificaciones is False else "lector_desconectado"
+        return Diagnostico(causa, _utc(sin_escucha_desde) or uh, False, inactivo)
+    if uh is None or (ahora - uh) > UMBRAL_AVISO:
+        return Diagnostico("sin_heartbeat", uh or _utc(creado_en), False, inactivo)
+    return Diagnostico(None, None, (ahora - uh) < UMBRAL_VERDE, inactivo)
 
-    `enviar(destino_e164, plantilla_key, parametros) -> bool` es inyectable (tests).
-    Solo marca/limpia `alerta_caida_en` cuando el envío fue aceptado, así un fallo
-    de WhatsApp se reintenta en la próxima vuelta.
-    """
-    ahora = ahora or datetime.utcnow()
+
+def _solo_digitos(c: Optional[str]) -> str:
+    return re.sub(r"\D", "", c or "")
+
+
+def _dueno(db, empresa_id: int) -> Optional[Usuario]:
+    """El dueño de la empresa (primera membresía activa de dueño): su número
+    de WhatsApp es el mismo con el que entra al panel."""
+    fila = (
+        db.query(Usuario)
+        .join(Membresia, Membresia.usuario_id == Usuario.id)
+        .filter(Membresia.empresa_id == empresa_id, Membresia.rol == "dueno",
+                Membresia.activo == True, Usuario.activo == True)  # noqa: E712
+        .order_by(Membresia.id)
+        .first()
+    )
+    return fila
+
+
+def _excluida(empresa: Empresa) -> bool:
+    return bool(getattr(empresa, "es_cuenta_revision", False)) or (empresa.slug or "").lower() == "revision-play"
+
+
+def _ultimo_intento(db, dispositivo_id: int, resultado: str) -> Optional[datetime]:
+    fila = (
+        db.query(AvisoDesconexion.enviado_en)
+        .filter(AvisoDesconexion.dispositivo_id == dispositivo_id, AvisoDesconexion.resultado == resultado)
+        .order_by(AvisoDesconexion.enviado_en.desc())
+        .first()
+    )
+    return _utc(fila[0]) if fila else None
+
+
+_ultima_advertencia = 0.0
+
+
+def _advertir_sin_plantilla() -> None:
+    """WARNING una vez por hora (el loop corre cada 2 min)."""
+    global _ultima_advertencia
+    if time.time() - _ultima_advertencia >= 3600:
+        _ultima_advertencia = time.time()
+        logger.warning(f"Aviso de celular sin escuchar: falta la variable {VAR_PLANTILLA}; "
+                       "no se envía ningún WhatsApp.")
+
+
+def _enviar_real(destino: str, plantilla: str, parametros: list[str]) -> dict:
+    return whatsapp.enviar_plantilla_detalle(destino, plantilla, parametros, idioma=IDIOMA)
+
+
+# ---------------------------------------------------------------- revisión
+
+def revisar(db, ahora: Optional[datetime] = None, enviar=None) -> dict:
+    """Revisa los dispositivos activos y envía los avisos que correspondan.
+
+    `enviar(destino_e164, plantilla, parametros) -> {"ok", "message_id", "error"}`
+    es inyectable (tests)."""
+    ahora = _utc(ahora) or datetime.now(timezone.utc)
     enviar = enviar or _enviar_real
-    caidas = regresos = 0
-    for disp in db.query(Dispositivo).filter(Dispositivo.activo == True).all():  # noqa: E712
-        dea = db.get(DeviceEstadoActual, disp.id)
-        ultimo = ultimo_contacto(disp.ultimo_ping, dea.ultimo_heartbeat if dea else None)
-        accion = evaluar(True, ultimo, disp.alerta_caida_en, ahora)
-        if not accion:
-            continue
-        empresa = db.get(Empresa, disp.empresa_id)
-        # La cuenta de revisión de Play no genera alertas de celular caído.
-        if empresa is not None and getattr(empresa, "es_cuenta_revision", False):
-            continue
-        duenio = getattr(empresa, "duenio", None) if empresa else None
-        telefono = whatsapp.telefono_e164(getattr(duenio, "telefono", None))
-        modelo = disp.modelo or (dea.modelo if dea else None) or "celular"
-        if accion == "caida":
-            if enviar(telefono, "caida", [modelo, _hora_lima(ultimo)]):
-                disp.alerta_caida_en = ahora
-                caidas += 1
-                logger.info("Aviso de caída enviado: dispositivo %s (%s), empresa %s",
-                            disp.id, modelo, disp.empresa_id)
-        else:  # regreso
-            if enviar(telefono, "regreso", [modelo]):
+    plantilla = os.getenv(VAR_PLANTILLA, "").strip()
+    salida = {"enviados": 0, "errores": 0, "cerrados": 0, "sin_plantilla": not plantilla}
+    from app.services.embudo_testers import celulares_prueba   # import local: evita ciclo
+    prueba = celulares_prueba()
+
+    filas = (
+        db.query(Dispositivo, Empresa, DeviceEstadoActual)
+        .join(Empresa, Empresa.id == Dispositivo.empresa_id)
+        .outerjoin(DeviceEstadoActual, DeviceEstadoActual.dispositivo_id == Dispositivo.id)
+        .filter(Dispositivo.activo == True)  # noqa: E712
+        .all()
+    )
+    for disp, empresa, dea in filas:
+        d = diagnosticar(
+            ultimo_heartbeat=dea.ultimo_heartbeat if dea else None, creado_en=disp.creado_en,
+            listener_conectado=dea.listener_conectado if dea else None,
+            permiso_notificaciones=dea.permiso_notificaciones if dea else None,
+            sin_escucha_desde=disp.sin_escucha_desde, ahora=ahora,
+        )
+        if d.verde:
+            if disp.alerta_caida_en is not None:      # terminó el incidente
                 disp.alerta_caida_en = None
-                regresos += 1
-                logger.info("Aviso de regreso enviado: dispositivo %s (%s), empresa %s",
-                            disp.id, modelo, disp.empresa_id)
+                salida["cerrados"] += 1
+            continue
+        if (d.causa is None or d.inactivo or d.desde is None or (ahora - d.desde) < UMBRAL_AVISO
+                or disp.alerta_caida_en is not None):
+            continue
+        if _excluida(empresa) or getattr(empresa, "avisar_desconexion", True) is False:
+            continue
+        if not plantilla:
+            _advertir_sin_plantilla()
+            continue
+        dueno = _dueno(db, empresa.id)
+        if dueno is None or _solo_digitos(dueno.celular) in prueba:
+            continue
+        ultimo_ok = _ultimo_intento(db, disp.id, "enviado")
+        if ultimo_ok is not None and (ahora - ultimo_ok) < TOPE_ENTRE_AVISOS:
+            continue
+        ultimo_error = _ultimo_intento(db, disp.id, "error")
+        if ultimo_error is not None and (ahora - ultimo_error) < REINTENTO_TRAS_ERROR:
+            continue
+
+        negocio = empresa.nombre_comercial or empresa.razon_social or "tu negocio"
+        modelo = disp.nombre or disp.modelo or (dea.modelo if dea else None) or "tu celular"
+        try:
+            r = enviar(dueno.celular, plantilla, [negocio, modelo, hora_relativa(d.desde, ahora)])
+        except Exception as exc:   # nunca tumba la vuelta
+            r = {"ok": False, "error": {"message": f"{type(exc).__name__}"}}
+        ok = bool(r.get("ok"))
+        err = r.get("error") or {}
+        db.add(AvisoDesconexion(
+            dispositivo_id=disp.id, empresa_id=empresa.id, causa=d.causa, desde=d.desde, enviado_en=ahora,
+            destino=dueno.celular, wa_message_id=(r.get("message_id") or None) if ok else None,
+            resultado="enviado" if ok else "error",
+            detalle=None if ok else str(err.get("message") or err)[:300],
+        ))
+        if ok:
+            disp.alerta_caida_en = ahora.replace(tzinfo=None)
+            salida["enviados"] += 1
+            logger.info("Aviso de celular sin escuchar enviado: dispositivo %s empresa %s causa %s",
+                        disp.id, empresa.id, d.causa)
+        else:
+            salida["errores"] += 1
+            logger.warning("Aviso de celular sin escuchar NO enviado: dispositivo %s empresa %s "
+                           "(¿plantilla %s aprobada?) código=%s detalle=%s",
+                           disp.id, empresa.id, plantilla, err.get("code"), err.get("message"))
     db.commit()
-    return {"caidas": caidas, "regresos": regresos}
+    return salida
 
 
 def _es_lider(db) -> bool:
-    """True si este proceso tomó el advisory lock de la revisión (transaccional:
-    se libera solo al cerrar la transacción). Con varios workers, solo uno lo toma.
-    En motores sin advisory locks (SQLite en tests) devuelve True: ahí no hay
-    varios procesos compitiendo."""
+    """True si este proceso tomó el advisory lock de la revisión (se libera al
+    cerrar la transacción). En SQLite (tests) devuelve True."""
     try:
         return bool(db.execute(text("SELECT pg_try_advisory_xact_lock(:k)"),
                                {"k": LOCK_KEY}).scalar())
@@ -133,10 +258,10 @@ def _es_lider(db) -> bool:
         return True
 
 
-def revisar_con_lock(db, ahora: datetime | None = None, enviar=None) -> dict:
+def revisar_con_lock(db, ahora: Optional[datetime] = None, enviar=None) -> dict:
     """Revisa solo si este proceso es el líder (un solo worker por vuelta)."""
     if not _es_lider(db):
-        return {"lider": False, "caidas": 0, "regresos": 0}
+        return {"lider": False, "enviados": 0}
     return {"lider": True, **revisar(db, ahora, enviar)}
 
 
@@ -145,16 +270,16 @@ def _loop() -> None:
         try:
             time.sleep(INTERVALO_REVISION_SEG)
             if not whatsapp.configurado():
-                continue   # feature dormida hasta tener token y plantillas
+                continue   # sin token de WhatsApp (tampoco funciona el OTP)
             with db_session() as db:   # hace commit al salir (libera el advisory lock)
                 revisar_con_lock(db)
         except Exception as exc:
-            logger.exception(f"Error en alerta de dispositivos (se continúa): {exc}")
+            logger.exception(f"Error en el aviso de celular sin escuchar (se continúa): {exc}")
 
 
 def iniciar_alertas_background() -> threading.Thread:
-    """Arranca el thread daemon de alertas de caída. Se llama en el startup."""
+    """Arranca el thread daemon de avisos. Se llama en el startup."""
     hilo = threading.Thread(target=_loop, name="alerta-dispositivos", daemon=True)
     hilo.start()
-    logger.info("Thread de alertas de dispositivos iniciado")
+    logger.info("Thread de avisos de celular sin escuchar iniciado")
     return hilo
