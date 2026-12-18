@@ -405,7 +405,42 @@ class AdminTest(Base_):
         self.assertEqual((d["total"]["consultas"], d["total"]["porcentaje_entendido"]), (4, 75.0))
         self.assertAlmostEqual(d["total"]["costo_usd_aprox"], 4 * ri.USD_POR_CONSULTA, places=4)
 
+    def probar(self):
+        r = self.c.post("/api/v1/admin/consultas-ia/probar", headers={"X-Admin-Token": TOKEN})
+        self.assertEqual(r.status_code, 200)
+        return r.json()
+
+    def test_probar_ia(self):
+        fin = ri.datetime.now(ia.LIMA).replace(microsecond=0)
+        self.modelo = {**BUENA, "billetera": "yape", "desde": fin.replace(hour=0, minute=0, second=0).isoformat(),
+                       "hasta": fin.isoformat()}
+        d = self.probar()
+        self.assertEqual((d["ok"], d["detalle"], d["respuesta"]["intencion"]), (True, None, "total"))
+        self.assertEqual(json.loads(self.pedidos[0]["messages"][0]["content"])["pregunta"], ia.PREGUNTA_PRUEBA)
+        self.assertEqual((self.filas(), self.db.query(PreguntaAnonima).count()), ([], 0))      # no guarda nada
+
+    def test_probar_ia_explica_el_error(self):
+        for estado, texto in ((401, "rechazó la clave"), (403, "permiso"), (429, "límite"), (500, "error 500")):
+            with self.subTest(estado=estado), self.assertLogs("pagook", "WARNING") as logs:
+                self.estado_http = estado
+                d = self.probar()
+                self.assertFalse(d["ok"])
+                self.assertIn(texto, d["detalle"])
+                self.assertNotIn("eco", json.dumps(d) + "".join(logs.output))     # sin el mensaje del proveedor
+        self.estado_http, self.modelo = 200, NO
+        self.assertIn("no entendió", self.probar()["detalle"])
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}):
+            self.assertIn("Falta la variable", self.probar()["detalle"])
+        self.demora = 0.4
+        with mock.patch.object(ia, "TIEMPO_MAX_S", 0.1):
+            self.assertIn("no respondió", self.probar()["detalle"])
+        time.sleep(0.4)
+
     def test_solo_superadmin(self):
+        self.assertEqual(self.c.post("/api/v1/admin/consultas-ia/probar").status_code, 401)
+        self.assertEqual(self.c.post("/api/v1/admin/consultas-ia/probar",
+                                     headers={"X-Device-Token": "tok-1"}).status_code, 401)
+        self.assertEqual(self.pedidos, [])
         self.assertEqual(self.c.get("/api/v1/admin/consultas-ia").status_code, 401)
         self.assertEqual(self.c.get("/admin/consultas-ia").status_code, 401)
         self.c.post("/admin/acceso", data={"token": TOKEN, "destino": "/admin/consultas-ia"})

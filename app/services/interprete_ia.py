@@ -16,6 +16,7 @@ import math
 import os
 import re
 import threading
+import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as TiempoAgotado
@@ -152,6 +153,43 @@ def interpretar(texto: str, ahora: datetime, alias: list[str]) -> dict:
     except Exception as exc:  # red, cuota, clave inválida, JSON roto…
         logger.warning(f"Interprete IA: falló la consulta ({donde_fallo(exc)})")
     return dict(NO_ENTENDIDO)
+
+
+PREGUNTA_PRUEBA = "¿cuánto me yapearon hoy?"
+
+
+def probar() -> dict:
+    """Consulta real con una pregunta fija, para revisar la clave y el servicio.
+    A diferencia de `interpretar`, dice qué falló (sin el mensaje del proveedor)."""
+    if not clave_configurada():
+        return {"ok": False, "ms": 0, "detalle": f"Falta la variable {VAR_CLAVE}."}
+    ahora = datetime.now(LIMA)
+    inicio = time.monotonic()
+    consulta, detalle = None, None
+    futuro = _grupo.submit(_preguntar, PREGUNTA_PRUEBA, ahora, [])
+    try:
+        consulta = _validar(futuro.result(timeout=TIEMPO_MAX_S), PREGUNTA_PRUEBA, ahora, [])
+        if not consulta["entendido"]:
+            detalle = "La clave funciona, pero la IA no entendió la pregunta de prueba."
+    except (TiempoAgotado, anthropic.APITimeoutError):
+        futuro.cancel()
+        detalle = f"La IA no respondió en {TIEMPO_MAX_S:.0f} segundos."
+    except anthropic.AuthenticationError:
+        detalle = f"Anthropic rechazó la clave (401). Revisa {VAR_CLAVE}."
+    except anthropic.PermissionDeniedError:
+        detalle = "La clave no tiene permiso para usar este modelo (403)."
+    except anthropic.RateLimitError:
+        detalle = "Se alcanzó el límite de uso de la cuenta de Anthropic (429)."
+    except anthropic.APIStatusError as exc:
+        detalle = f"Anthropic respondió con error {exc.status_code} ({exc.type or 'sin tipo'})."
+    except anthropic.APIConnectionError:
+        detalle = "No se pudo conectar con Anthropic."
+    except Exception as exc:
+        detalle = f"Error inesperado: {donde_fallo(exc)}."
+    if detalle:
+        logger.warning(f"Interprete IA: prueba del superadmin fallida. {detalle}")
+    return {"ok": detalle is None, "ms": int((time.monotonic() - inicio) * 1000), "detalle": detalle,
+            "pregunta": PREGUNTA_PRUEBA, "respuesta": consulta}
 
 
 # --------------------------------------------------------------- validación

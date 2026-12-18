@@ -5,6 +5,7 @@
   GET  /api/v1/app/vocabulario     palabras y billeteras por país (público)
   GET  /admin/consultas-ia?pais=   HTML (cookie de /admin/acceso)
   GET  /api/v1/admin/consultas-ia  JSON (cookie o X-Admin-Token)
+  POST /api/v1/admin/consultas-ia/probar   consulta real con una pregunta fija (no guarda nada)
 
 Las preguntas solo se guardan anonimizadas, sin celular ni empresa, y si el
 usuario lo permite («Ayudar a mejorar PagoOK»). Nunca se escriben en logs.
@@ -31,7 +32,7 @@ from app.api.deps_empresa import empresa_desde_dispositivo
 from app.api.models_consulta_ia import ConsultaIA
 from app.api.models_pregunta import PreguntaAnonima
 from app.api.models_webhook import Dispositivo
-from app.api.router_embudo_admin import _NAV, _autorizar, _json_script
+from app.api.router_embudo_admin import _NAV, _autorizar, _json_script, auditar
 from app.services import interprete_ia as ia
 from app.services import preguntas, vocabulario
 from app.services.incidentes import fmt_lima
@@ -222,6 +223,14 @@ def consultas_json(request: Request, pais: Optional[str] = None,
     return calcular(db, pais)
 
 
+@router.post("/api/v1/admin/consultas-ia/probar")
+def probar_ia(request: Request, x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token")):
+    _autorizar(request, x_admin_token)
+    r = ia.probar()
+    auditar(request, x_admin_token, "consultas-ia: prueba", ok=r["ok"], ms=r["ms"])
+    return r
+
+
 @router.get("/admin/consultas-ia", response_class=HTMLResponse)
 def consultas_html(request: Request, pais: Optional[str] = None, db: Session = Depends(get_db)):
     if not superadmin.sesion_valida(request):
@@ -245,6 +254,7 @@ __CSS_BASE__
   <h1>Consultas con IA</h1>
   <p class="sub" id="sub"></p>
   <div class="barra">__NAV__</div>
+  <p><button type="button" id="probar" onclick="probar()">Probar IA</button> <span class="sub" id="prueba" role="status"></span></p>
   <div class="tabla-scroll"><table id="tabla"></table></div>
   <h2>Preguntas</h2>
   <form method="get" action="/admin/consultas-ia"><label class="sub">País
@@ -263,6 +273,23 @@ const esc = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'
 const fila = (nombre, d) => "<tr><td>"+nombre+"</td><td>"+d.consultas+"</td><td>"+
   (d.porcentaje_entendido === null ? "—" : d.porcentaje_entendido+" %")+"</td><td>"+
   (d.ms_promedio === null ? "—" : d.ms_promedio+" ms")+"</td><td>"+usd(d.costo_usd_aprox)+"</td></tr>";
+async function probar(){
+  const boton = document.getElementById("probar"), salida = document.getElementById("prueba");
+  boton.disabled = true; salida.textContent = "Consultando…";
+  try {
+    const r = await fetch("/api/v1/admin/consultas-ia/probar", {method:"POST", credentials:"same-origin"});
+    if (r.status === 401) salida.textContent = "Tu sesión venció. Recarga la página para entrar de nuevo.";
+    else if (!r.ok) salida.textContent = "❌ El servidor respondió con error "+r.status+".";
+    else {
+      const d = await r.json();
+      salida.textContent = d.ok
+        ? "✅ Funciona ("+d.ms+" ms). «"+d.pregunta+"» → "+d.respuesta.intencion+", "+d.respuesta.billetera+", de "+
+          d.respuesta.desde.slice(11,16)+" a "+d.respuesta.hasta.slice(11,16)+"."
+        : "❌ "+d.detalle+" ("+d.ms+" ms)";
+    }
+  } catch(e) { salida.textContent = "❌ No se pudo conectar con el servidor."; }
+  boton.disabled = false;
+}
 document.getElementById("sub").textContent = "Últimos "+datos.dias+" días · generado "+datos.generado_lima+" (hora de Lima)";
 document.getElementById("tabla").innerHTML =
   "<thead><tr><th>Día</th><th>Consultas</th><th>Entendido</th><th>Tiempo promedio</th><th>Costo aprox.</th></tr></thead><tbody>" +
