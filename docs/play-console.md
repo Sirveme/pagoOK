@@ -49,7 +49,7 @@ isolated, never expires, and is excluded from all business metrics.
 billeteras que el usuario configura** (ingresos y egresos). De cada aviso se
 guardan: la app que lo emitió, el título y el texto del aviso, la fecha y hora,
 y los datos que PagoOK extrae (monto, contraparte, método, banco). Además, datos
-de la empresa (RUC/razón social), del dispositivo (modelo, versión) y del
+de la empresa (RUC/razón social), del dispositivo (modelo, memoria RAM, versión) y del
 usuario del panel (celular). No se leen avisos de otras apps (mensajes, correo,
 redes), ni contraseñas, claves ni OTP.
 

@@ -88,7 +88,7 @@ mayor ni del pago más grande: esas preguntas llegan como no entendidas.
 Una versión de la app que no conozca una `intencion` debe tratarla como no entendida.
 
 **Períodos por defecto:** sin período, de las 00:00 de hoy a `ahora`; en `ultimo`,
-los últimos 30 días; "desde que abrí", desde las 06:00.
+los últimos 30 días; en `ranking`, del día 1 del mes en curso a `ahora`; "desde que abrí", desde las 06:00.
 
 ## Cuándo llega `{"entendido": false}`
 
@@ -163,10 +163,16 @@ Países: `PE` (completo), `BO`, `CO`, `MX`, `AR`, `CL`, `EC` (preparados). Otro:
   "dinero": ["plata", "dinero", "..."],
   "montos": { "luca": 1, "china": 0.5 },
   "frases": { "total": ["cuánto hice", "..."], "hubo_pagos": [], "ultimo": [], "quienes_monto": [], "listar": [], "ranking": [] },
-  "correcciones": { "mellapearon": "me yapearon" } }
+  "correcciones": { "mellapearon": "me yapearon" },
+  "preguntas_rapidas": [
+    { "texto": "Top 5 de clientes del mes",
+      "consulta": { "intencion": "ranking", "periodo": "mes", "billetera": "todas",
+                    "persona": null, "monto": null, "limite": 5 } } ] }
 ```
 
 - Siempre llegan las mismas claves. Con `completo: false`, `montos`, `frases` y `correcciones` llegan vacíos.
+- `preguntas_rapidas`: botones sugeridos, en orden y en todos los países. `texto` es lo que dice el botón; al tocarlo, la app ejecuta `consulta` directamente, sin llamar a `interpretar` ni gastar el tope de 30. Son los campos de `interpretar` sin `aclarar` y con `periodo` en lugar de `desde` y `hasta`. Si no conoces la `intencion` o el `periodo`, no muestres el botón.
+- `periodo`, en hora de Lima: `hoy` (desde las 00:00), `semana` (desde el lunes), `mes` (desde el día 1) y `ultimos_30_dias` terminan ahora; `ayer` es el día completo, de 00:00:00 a 23:59:59.
 - `frases.quienes_monto` vale solo si la pregunta trae un monto exacto; sin monto, es `listar`.
 - `correcciones`: lo que escribe mal el reconocimiento de voz y lo que se quiso decir.
 - Guárdalo en el celular, pídelo como máximo una vez al día y reemplázalo si cambia `version`. Trae una copia dentro de la app para cuando no haya internet.

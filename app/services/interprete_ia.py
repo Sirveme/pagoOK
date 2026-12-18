@@ -81,7 +81,7 @@ La pregunta suele venir de un reconocimiento de voz que escribe mal "yapear" (pa
 
 desde y hasta: fecha y hora ISO 8601 con zona -05:00. Calcula todo en relación con "ahora".
 - hasta nunca es posterior a ahora. Para un período ya terminado, es el final de ese período (23:59:59 si es un día completo).
-- Sin período en la pregunta: desde las 00:00 de hoy hasta ahora. Excepción: en "ultimo", desde 30 días atrás.
+- Sin período en la pregunta: desde las 00:00 de hoy hasta ahora. Excepciones, solo si la pregunta no dice cuándo: en "ultimo", desde 30 días atrás; en "ranking", desde las 00:00 del día 1 de este mes ("quién me compró más" es este mes; "quién me compró más hoy" es solo hoy).
 - "desde que abrí" o "desde que empecé": desde las 06:00 de hoy; si ahora es antes de las 06:00, desde las 00:00.
 - La semana empieza el lunes. "Quincena": del 1 al 15 o del 16 a fin de mes.
 - "al mediodía" y "desde el almuerzo" son a las 12:00, sin aclarar; "en la mañana", de 06:00 a 12:00; "en la tarde", de 12:00 a 19:00; "en la noche", de 19:00 a 23:59:59.

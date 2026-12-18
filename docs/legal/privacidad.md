@@ -1,6 +1,6 @@
 # Política de Privacidad de PagoOK
 
-*Última actualización: 17 de diciembre de 2026 · Versión 2026-11-v3*
+*Última actualización: 18 de diciembre de 2026 · Versión 2026-11-v3*
 
 PagoOK lee únicamente las notificaciones de las apps de bancos y billeteras compatibles con PagoOK (Yape, BCP, Interbank, BBVA, Scotiabank, Banco de la Nación, Pichincha, BanBif y Tunki), para confirmar los pagos que recibe tu negocio. Esta política explica qué datos tratamos, para qué y cómo puedes descargarlos o eliminarlos.
 
@@ -50,7 +50,7 @@ En resumen, PagoOK lee solo las apps de bancos y billeteras compatibles con Pago
 | --- | --- | --- |
 | Aviso de la app financiera | App que lo emitió, título y texto del aviso, fecha y hora | "J. Pérez te envió un pago por 30.00" |
 | Dentro de ese texto | Monto, nombre del pagador tal como lo muestra tu banco (normalmente abreviado), y cuando el banco lo incluye, código de operación o dígitos de referencia | 30.00, "J. Pérez" |
-| Tu celular | Identificador de instalación generado por la propia app, fabricante, modelo, versión de Android y versión de PagoOK | "moto e(6) plus", Android 9 |
+| Tu celular | Identificador de instalación generado por la propia app, fabricante, modelo, memoria RAM total, versión de Android y versión de PagoOK | "moto e(6) plus", 2 GB de RAM, Android 9 |
 | Estado de la app | Si la app está recibiendo avisos, hora del último aviso y contadores de fallas, para alertarte si deja de funcionar | "activa" |
 | Tu cuenta, si te registras desde la app | Tu número de celular (WhatsApp), tu nombre, el rubro de tu trabajo y, si lo das, el nombre de tu negocio. No pedimos documento de identidad | +51 987 654 321, "Rosa Quispe", taxi |
 | "Pregúntale a PagoOK", solo si la app no entiende tu pregunta | El texto de la pregunta, la hora y las etiquetas de grupos que creaste. Ni la voz ni tus pagos | "¿cuánto me cayó desde que abrí?", "mis hijos" |

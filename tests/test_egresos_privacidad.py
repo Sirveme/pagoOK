@@ -281,7 +281,7 @@ class TestPrivacidad(Base_):
         self.assertIn("90 días", seccion3)
         self.assertIn("nunca se procesan códigos, claves ni OTP", seccion3)
         self.assertIn("Versión 2026-11-v3", fuente)
-        self.assertIn("17 de diciembre de 2026", fuente)
+        self.assertIn("18 de diciembre de 2026", fuente)
         # Los paquetes de la lista fija de la app son exactamente 9 bancos/billeteras.
         sql = Path("sql/correo_bancos_2026-10.sql").read_text(encoding="utf-8")
         claves = re.findall(r"\('(\w+)',\s+'\[\"[\w.]+\"\]'::jsonb\)", sql)

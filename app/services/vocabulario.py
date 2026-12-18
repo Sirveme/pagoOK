@@ -21,9 +21,30 @@ _DINERO = ["plata", "dinero", "efectivo", "pago", "pagos"]
 _SIN_FRASES = {"total": [], "hubo_pagos": [], "ultimo": [], "quienes_monto": [], "listar": [], "ranking": []}
 
 
+def _rapida(texto: str, intencion: str, periodo: str, billetera: str = "todas", limite: int | None = None) -> dict:
+    """Botón sugerido. La consulta usa los campos de /interpretar, pero con un
+    `periodo` relativo: la app calcula las fechas al tocarlo, sin gastar IA."""
+    return {"texto": texto, "consulta": {"intencion": intencion, "periodo": periodo, "billetera": billetera,
+                                         "persona": None, "monto": None, "limite": limite}}
+
+
+PERIODOS = ("hoy", "ayer", "semana", "mes", "ultimos_30_dias")
+# Sin billeteras ni jerga: sirven en cualquier país.
+_RAPIDAS = [
+    _rapida("¿Cuánto recibí hoy?", "total", "hoy"),
+    _rapida("¿Cuál fue el último pago?", "ultimo", "ultimos_30_dias"),
+    _rapida("¿Quiénes me pagaron hoy?", "listar", "hoy"),
+    _rapida("¿Cuánto recibí ayer?", "total", "ayer"),
+    _rapida("¿Cuánto recibí esta semana?", "total", "semana"),
+    _rapida("¿Quién es mi mejor cliente del mes?", "ranking", "mes", limite=1),
+    _rapida("Top 5 de clientes del mes", "ranking", "mes", limite=5),
+]
+
+
 def _preparado(codigo: str, nombre: str, moneda: dict, dinero: list[str], billeteras: list[dict]) -> dict:
     return {"pais": codigo, "nombre": nombre, "completo": False, "moneda": moneda, "billeteras": billeteras,
-            "dinero": _DINERO + dinero, "montos": {}, "frases": _SIN_FRASES, "correcciones": {}}
+            "dinero": _DINERO + dinero, "montos": {}, "frases": _SIN_FRASES, "correcciones": {},
+            "preguntas_rapidas": _RAPIDAS}
 
 
 PAISES: dict[str, dict] = {
@@ -57,6 +78,9 @@ PAISES: dict[str, dict] = {
         "correcciones": {"mellapearon": "me yapearon", "me llapearon": "me yapearon", "me llamaron": "me yapearon",
                          "mellapeó": "me yapeó", "me llapeó": "me yapeó", "llapearon": "yapearon",
                          "llape": "yape", "plim": "plin", "pling": "plin"},
+        # El orden es el de los botones.
+        "preguntas_rapidas": [*_RAPIDAS, _rapida("¿Cuánto me yapearon hoy?", "total", "hoy", "yape"),
+                              _rapida("¿Cuánto me plinearon hoy?", "total", "hoy", "plin")],
     },
     "BO": _preparado("BO", "Bolivia", {"codigo": "BOB", "simbolo": "Bs", "nombres": ["boliviano", "bolivianos"]},
                      ["pesos", "qr"], [

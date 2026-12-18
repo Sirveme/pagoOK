@@ -394,6 +394,23 @@ class VocabularioTest(Base_):
         self.assertEqual((r.status_code, r.json()["detail"]["codigo"]), (404, "pais_no_disponible"))
 
 
+    def test_preguntas_rapidas(self):
+        for pais in vocabulario.PAISES:
+            rapidas = self.c.get("/api/v1/app/vocabulario", params={"pais": pais}).json()["preguntas_rapidas"]
+            self.assertGreaterEqual(len(rapidas), 5)
+            self.assertEqual(len({r["texto"] for r in rapidas}), len(rapidas))
+            for r in rapidas:
+                with self.subTest(pais=pais, texto=r["texto"]):
+                    q = r["consulta"]
+                    self.assertEqual(set(q) - {"periodo"}, set(BUENA) - {"entendido", "desde", "hasta", "aclarar"})
+                    self.assertIn(q["intencion"], ia.INTENCIONES)
+                    self.assertIn(q["periodo"], vocabulario.PERIODOS)
+                    self.assertIn(q["billetera"], ia.BILLETERAS if pais == "PE" else ("todas",))
+                    self.assertEqual(q["limite"] is not None, q["intencion"] == "ranking")
+                    self.assertEqual(q["monto"] is not None, q["intencion"] == "quienes_monto")
+                    self.assertNotIn("[NOMBRE]", anonimizar(r["texto"]))
+
+
 class AdminTest(Base_):
     def test_preguntas_por_pais(self):
         hoy = ri._hoy_lima()
@@ -478,7 +495,7 @@ class PrivacidadTest(unittest.TestCase):
     def test_la_politica_explica_microfono_e_ia(self):
         fuente = Path("docs/legal/privacidad.md").read_text(encoding="utf-8")
         for frase in ("El micrófono se usa solo para escuchar tu pregunta", "Ayudar a mejorar PagoOK", "no podemos saber quién hizo cada pregunta",
-                      "Anthropic", "hasta 30 días", "No se envían tus pagos"):
+                      "Anthropic", "hasta 30 días", "No se envían tus pagos", "memoria RAM total"):
             self.assertIn(frase, fuente)
 
 
