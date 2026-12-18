@@ -40,6 +40,7 @@ LIMA = timezone(timedelta(hours=-5))   # Perú no tiene horario de verano
 INTENCIONES = ("total", "hubo_pagos", "ultimo", "quienes_monto", "listar")
 BILLETERAS = ("yape", "plin", "todas")
 NO_ENTENDIDO = {"entendido": False}
+NOMBRE_OCULTO = "[NOMBRE]"   # lo que la app pone en lugar de un nombre propio
 
 _DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
@@ -68,22 +69,25 @@ intencion:
 - total: cuánto dinero recibió.
 - hubo_pagos: si recibió algún pago (sí o no).
 - ultimo: cuál fue el último pago.
-- quienes_monto: quién o quiénes pagaron un monto exacto.
-- listar: ver los pagos.
+- quienes_monto: quién o quiénes pagaron un monto exacto. Sin monto exacto, usa listar.
+- listar: ver los pagos, o quiénes pagaron en un período.
+Si pregunta con qué billetera le pagaron ("¿fue yape o plin?"), es ultimo con billetera todas.
+
+La pregunta suele venir de un reconocimiento de voz que escribe mal "yapear" (pagar por Yape): "me llamaron", "mellapearon" o "me llapearon" significan "me yapearon"; "llape" es "yape" y "plim" es "plin". Una frase que solo dice que le pagaron en un período ("me yapearon después de las 2") pide listar esos pagos. "A las 2" o "las 2", sin decir desde, antes ni después, es desde esa hora hasta una hora más tarde.
 
 desde y hasta: fecha y hora ISO 8601 con zona -05:00. Calcula todo en relación con "ahora".
 - hasta nunca es posterior a ahora. Para un período ya terminado, es el final de ese período (23:59:59 si es un día completo).
 - Sin período en la pregunta: desde las 00:00 de hoy hasta ahora. Excepción: en "ultimo", desde 30 días atrás.
 - "desde que abrí" o "desde que empecé": desde las 06:00 de hoy; si ahora es antes de las 06:00, desde las 00:00.
 - La semana empieza el lunes. "Quincena": del 1 al 15 o del 16 a fin de mes.
-- "al mediodía" es a las 12:00; "en la mañana", de 06:00 a 12:00; "en la tarde", de 12:00 a 19:00; "en la noche", de 19:00 a 23:59:59.
+- "al mediodía" y "desde el almuerzo" son a las 12:00, sin aclarar; "en la mañana", de 06:00 a 12:00; "en la tarde", de 12:00 a 19:00; "en la noche", de 19:00 a 23:59:59.
 - Una hora sin mañana ni noche: elige la más reciente que ya pasó. Si las dos opciones de hoy ya pasaron y ambas son razonables, usa aclarar.
 
 billetera: yape, plin o todas. Plin incluye los pagos que llegan por bancos (Interbank, BBVA, Scotiabank, transferencias). Si no menciona ninguna, todas.
 
-persona: cópiala tal como aparece en la pregunta, o usa exactamente una de las etiquetas si la pregunta se refiere a ella. Nunca completes, corrijas ni agregues nombres. Si no menciona a nadie, null.
+persona: cópiala tal como aparece en la pregunta, o usa exactamente una de las etiquetas si la pregunta se refiere a ella. "[NOMBRE]" es un nombre que la aplicación ocultó: si la pregunta es sobre esa persona, escribe exactamente [NOMBRE]. Nunca completes, corrijas ni agregues nombres. Si no menciona a nadie, null.
 
-monto: solo si la pregunta menciona un monto exacto en soles ("una luca" es 1, "china" es 0.50, "ferro" es 0.10). Si no, null.
+monto: solo si la pregunta menciona un monto exacto en soles ("una luca" es 1, "china" es 0.50, "ferro" es 0.10, "quina" es 5, "gamba" es 100). Si no, null.
 
 aclarar: null casi siempre. Solo si la pregunta tiene dos lecturas razonables que cambian el resultado, una pregunta corta en español, de tú, para el usuario; completa igual los demás campos con la lectura más probable.
 
@@ -168,6 +172,8 @@ def _palabras(texto: str) -> list[tuple[str, int, int]]:
 def _persona_valida(persona: str, texto: str, alias: list[str]) -> Optional[str]:
     """La etiqueta tal como la escribió el usuario, o el fragmento literal de la
     pregunta. None si el modelo puso algo que no está en ninguno de los dos."""
+    if NOMBRE_OCULTO in texto and persona.strip("[] ").upper() == NOMBRE_OCULTO.strip("[]"):
+        return NOMBRE_OCULTO
     buscada = [p for p, _, _ in _palabras(persona)]
     if not buscada:
         return None

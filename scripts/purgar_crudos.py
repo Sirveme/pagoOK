@@ -82,6 +82,14 @@ def purgar_correos(db, dias: int, aplicar: bool, ahora: datetime | None = None) 
                     synchronize_session=False)
 
 
+def desvincular_consultas_ia(db) -> int:
+    """zWeb-22: el contador de consultas con IA olvida el celular al día siguiente."""
+    from app.services.interprete_ia import LIMA
+    from app.services.preguntas import desvincular_consultas
+
+    return desvincular_consultas(db, datetime.now(LIMA).date())
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Borra el texto crudo de notificaciones antiguas")
     p.add_argument("--dias", type=int, default=90)
@@ -94,6 +102,7 @@ def main() -> None:
         n = purgar_crudos(db, args.dias, args.aplicar)
         m = purgar_correos(db, args.dias, args.aplicar)
         if args.aplicar:
+            desvincular_consultas_ia(db)
             db.commit()
             print(f"Texto crudo borrado en {n} notificación(es) y {m} correo(s) con más de {args.dias} días.")
         else:

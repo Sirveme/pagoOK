@@ -54,6 +54,7 @@ En resumen, PagoOK lee solo las apps de bancos y billeteras compatibles con Pago
 | Estado de la app | Si la app está recibiendo avisos, hora del último aviso y contadores de fallas, para alertarte si deja de funcionar | "activa" |
 | Tu cuenta, si te registras desde la app | Tu número de celular (WhatsApp), tu nombre, el rubro de tu trabajo y, si lo das, el nombre de tu negocio. No pedimos documento de identidad | +51 987 654 321, "Rosa Quispe", taxi |
 | "Pregúntale a PagoOK", solo si la app no entiende tu pregunta | El texto de la pregunta, la hora y las etiquetas de grupos que creaste. Ni la voz ni tus pagos | "¿cuánto me cayó desde que abrí?", "mis hijos" |
+| "Ayudar a mejorar PagoOK", si está activo | Tus preguntas sin nombres, con país, idioma, versión de la app, si se entendieron, qué se interpretó y la fecha | "cuánto me pagó [NOMBRE] hoy" |
 
 **No recopilamos:** contraseñas, claves ni códigos de acceso; tu ubicación; tus contactos, fotos o archivos; el IMEI ni el identificador de publicidad del celular; ni avisos de apps que no sean financieras.
 
@@ -61,7 +62,9 @@ En resumen, PagoOK lee solo las apps de bancos y billeteras compatibles con Pago
 
 **Preguntas por voz ("Pregúntale a PagoOK").** El micrófono se usa solo para escuchar tu pregunta, cuando tú tocas el botón. La voz se convierte en texto con el reconocimiento de voz de tu celular, dentro del propio equipo cuando está disponible; si no lo está, lo hace el servicio de voz configurado en tu Android (por ejemplo, el de Google), según sus propias condiciones. PagoOK no graba ni recibe tu voz.
 
-La app intenta responder sin internet. Solo si no entiende la pregunta, envía a nuestro servidor el texto de la pregunta, la hora y las etiquetas de grupos que creaste (por ejemplo "mis hijos"), para que un proveedor de inteligencia artificial la interprete (sección 6). Si en la pregunta dices el nombre de una persona, ese nombre forma parte del texto. No se envían tus pagos, y las personas que pusiste en cada etiqueta se quedan en tu celular. PagoOK no guarda el texto de la pregunta ni las etiquetas: solo cuenta la fecha, el celular, si se entendió y cuánto tardó.
+La app intenta responder sin internet. Solo si no entiende la pregunta, envía a nuestro servidor el texto de la pregunta, la hora y las etiquetas de grupos que creaste (por ejemplo "mis hijos"), para que un proveedor de inteligencia artificial la interprete (sección 6). Antes de enviarla, la app reemplaza los nombres de personas que reconoce por la palabra [NOMBRE]. No se envían tus pagos, y las personas que pusiste en cada etiqueta se quedan en tu celular. Para limitar el uso diario contamos la fecha, el celular, si se entendió y cuánto tardó; al día siguiente ese conteo deja de estar asociado a tu celular.
+
+**Preguntas anonimizadas ("Ayudar a mejorar PagoOK").** Si este interruptor está activo, guardamos tus preguntas, las haya entendido la app o no, para que PagoOK entienda mejor cómo se habla en cada país. Se guardan sin nombres: la app los reemplaza por [NOMBRE] y nuestro servidor revisa el texto otra vez y reemplaza lo que pueda ser un nombre o un número largo, como un celular o un documento. Junto al texto guardamos solo el país, el idioma, la versión de la app, si la resolvió la app o la inteligencia artificial, si se entendió, qué se interpretó y la fecha. No guardamos tu celular, tu cuenta ni tu negocio, así que no podemos saber quién hizo cada pregunta; por eso tampoco podemos buscar las tuyas para entregártelas o borrarlas. Puedes apagar el interruptor cuando quieras en la configuración de la app: desde ese momento tus preguntas no se guardan, y todo lo demás sigue funcionando igual.
 
 ## 5. Para qué usamos los datos
 
@@ -71,6 +74,7 @@ Solo para que PagoOK funcione para tu negocio:
 - Asociar cada pago con el pedido o la venta que corresponde (conciliación).
 - Avisarte si el celular deja de recibir avisos o pierde permisos.
 - Mejorar el reconocimiento de los formatos de aviso de cada banco.
+- Entender mejor las preguntas que se hacen en cada país, con preguntas anonimizadas y solo si "Ayudar a mejorar PagoOK" está activo.
 - Si te registras desde la app: enviarte por WhatsApp el código para entrar y usar tu número como identificador de tu cuenta (así no se crean cuentas repetidas); tu nombre y tu rubro sirven para mostrar tu cuenta y adaptar PagoOK a tu tipo de trabajo.
 
 No usamos tus datos para publicidad, no los vendemos y no creamos perfiles de ti ni de tus clientes.
@@ -100,10 +104,11 @@ Los avisos de pago incluyen el nombre de quien paga, generalmente abreviado por 
 | Texto completo del aviso | 90 días; luego se borra automáticamente |
 | Pagos confirmados (monto, fecha, pagador) | Mientras tu cuenta esté activa |
 | Datos del celular y estado de la app | Mientras el celular esté vinculado a tu cuenta |
-| Texto de las preguntas a "Pregúntale a PagoOK" | PagoOK no lo guarda; el proveedor de inteligencia artificial lo borra en un plazo de hasta 30 días (sección 6) |
-| Conteo de esas preguntas (fecha, celular, si se entendió, tiempo) | Mientras el celular esté vinculado a tu cuenta |
+| Preguntas que interpreta el proveedor de inteligencia artificial | El proveedor las borra en un plazo de hasta 30 días (sección 6) |
+| Preguntas anonimizadas, si "Ayudar a mejorar PagoOK" está activo | Sin plazo fijo: no están asociadas a ninguna persona, celular ni cuenta |
+| Conteo diario de preguntas interpretadas | Asociado a tu celular solo durante ese día; después queda sin celular |
 | Tu número de celular, nombre y rubro | Mientras tu cuenta esté activa |
-| Todo lo anterior | Se borra cuando solicitas la eliminación (sección 10) |
+| Todo lo anterior, salvo las preguntas anonimizadas y los conteos sin celular | Se borra cuando solicitas la eliminación (sección 10) |
 
 Los comprobantes electrónicos que emitas con otros servicios, como Facturalo, se rigen por sus propias condiciones y por los plazos de conservación que exige la ley tributaria.
 

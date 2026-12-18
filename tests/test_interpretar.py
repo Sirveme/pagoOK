@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import unittest
+import uuid
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -30,10 +31,13 @@ import app.admin.models  # noqa: E402,F401
 from app.admin.models import Empresa  # noqa: E402
 from app.api import router_interpretar as ri  # noqa: E402
 from app.api.models_consulta_ia import ConsultaIA  # noqa: E402
+from app.api.models_pregunta import PreguntaAnonima  # noqa: E402
 from app.api.models_webhook import Dispositivo  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import eliminacion  # noqa: E402
 from app.services import interprete_ia as ia  # noqa: E402
+from app.services import preguntas, vocabulario  # noqa: E402
+from app.services.anonimizar import anonimizar  # noqa: E402
 
 TOKEN = "token-admin-de-prueba"
 URL = "/api/v1/app/interpretar"
@@ -60,13 +64,15 @@ class Base_(unittest.TestCase):
                 db.close()
 
         app.dependency_overrides[get_db] = _db
+        preguntas.reiniciar_cupo()
         self.c = TestClient(app)
         self.db = self.Session()
         self.empresa = Empresa(pais_codigo="PE", razon_social="TAXI JUAN", nombre_comercial="Taxi Juan",
                                slug="taxi-juan", estado_cuenta="activa")
         self.db.add(self.empresa)
         self.db.flush()
-        self.disp = [Dispositivo(empresa_id=self.empresa.id, token=f"tok-{i}", nombre=f"Cel {i}", activo=True)
+        self.disp = [Dispositivo(empresa_id=self.empresa.id, token=f"tok-{i}", nombre=f"Cel {i}", activo=True,
+                                 app_version="1.9.9")
                      for i in (1, 2)]
         self.db.add_all(self.disp)
         self.db.commit()
@@ -238,7 +244,154 @@ class InterpretarTest(Base_):
         self.assertEqual((conteos["consulta_ia"], self.filas()), (1, []))
 
 
+class PreguntasTest(Base_):
+    LOTE = "/api/v1/app/preguntas"
+
+    def guardadas(self):
+        self.db.expire_all()
+        return self.db.query(PreguntaAnonima).order_by(PreguntaAnonima.texto).all()
+
+    def lote(self, *items, token="tok-1", **extra):
+        cuerpo = {"preguntas": [{"id": str(uuid.uuid4()), **i} for i in items], **extra}
+        return cuerpo, self.c.post(self.LOTE, json=cuerpo, headers={"X-Device-Token": token})
+
+    def test_la_tabla_no_identifica_a_nadie(self):
+        self.assertEqual({c.name for c in PreguntaAnonima.__table__.columns},
+                         {"id", "texto", "pais", "idioma", "app_version", "via", "entendido", "intencion", "fecha"})
+        self.assertFalse(PreguntaAnonima.__table__.foreign_keys)
+
+    def test_interpretar_guarda_solo_con_permiso(self):
+        self.preguntar()
+        self.assertEqual(self.guardadas(), [])
+        self.modelo = {**BUENA, "persona": "Yuleisy"}
+        self.preguntar(texto="¿Cuánto me pagó Yuleisy hoy?", guardar_pregunta=True, idioma="es-PE")
+        f, = self.guardadas()
+        self.assertEqual((f.texto, f.pais, f.idioma, f.app_version, f.via, f.entendido, f.intencion, f.fecha),
+                         ("cuánto me pagó [NOMBRE] hoy", "PE", "es-PE", "1.9.9", "ia", True, "total", ri._hoy_lima()))
+
+    def test_guarda_tambien_lo_no_entendido(self):
+        self.modelo = NO
+        self.preguntar(guardar_pregunta=True)
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": ""}):
+            self.preguntar(guardar_pregunta=True)
+        self.assertEqual([(f.entendido, f.intencion) for f in self.guardadas()], [(False, None)] * 2)
+
+    def test_si_no_se_puede_guardar_igual_responde(self):
+        with mock.patch.object(preguntas, "nueva", side_effect=RuntimeError("cuánto cayó")), \
+                self.assertLogs("pagook", "WARNING") as logs:
+            self.assertEqual(self.preguntar(guardar_pregunta=True), BUENA)
+        self.assertNotIn("cayó", "\n".join(logs.output))
+
+    def test_nombre_oculto_por_la_app(self):
+        for del_modelo in ("[NOMBRE]", "NOMBRE"):
+            self.modelo = {**BUENA, "persona": del_modelo}
+            self.assertEqual(self.preguntar(texto="¿cuánto me pagó [NOMBRE]?")["persona"], "[NOMBRE]")
+        self.assertEqual(self.preguntar(texto="¿cuánto me pagó?"), NO)
+
+    def test_lote(self):
+        hoy = ri._hoy_lima()
+        ayer = hoy - timedelta(days=1)
+        cuerpo, r = self.lote(
+            {"texto": "¿Cuánto hice hoy?", "intencion": "total", "fecha": ayer.isoformat()},
+            {"texto": "me pagó Rosa Quispe", "intencion": "inventada", "fecha": "2020-01-01"},
+            {"texto": "algo raro", "entendido": False, "intencion": "total"}, {"texto": " "}, idioma="x' --")
+        self.assertEqual((r.status_code, r.json()), (200, {"recibidas": 4, "guardadas": 3}))
+        self.assertEqual([(f.texto, f.via, f.entendido, f.intencion, f.fecha, f.idioma) for f in self.guardadas()],
+                         [("algo [NOMBRE]", "reglas", False, None, hoy, "es"),
+                          ("cuánto hice hoy", "reglas", True, "total", ayer, "es"),
+                          ("me pagó [NOMBRE]", "reglas", True, None, hoy, "es")])
+        # Reenviar el mismo lote no duplica.
+        r = self.c.post(self.LOTE, json=cuerpo, headers={"X-Device-Token": "tok-1"})
+        self.assertEqual((r.json()["guardadas"], len(self.guardadas())), (0, 3))
+
+    def test_lote_limites(self):
+        self.assertEqual(self.c.post(self.LOTE, json={"preguntas": []}).status_code, 401)
+        self.assertEqual(self.lote(*[{"texto": "hoy"}] * 101)[1].status_code, 422)
+        for _ in range(5):
+            self.assertEqual(self.lote(*[{"texto": "hoy"}] * 100)[1].status_code, 200)
+        self.assertEqual(self.lote({"texto": "hoy"})[1].status_code, 429)
+        self.assertEqual(self.lote({"texto": "hoy"}, token="tok-2")[1].status_code, 200)
+
+    def test_el_contador_olvida_el_celular_al_dia_siguiente(self):
+        ayer = ri._hoy_lima() - timedelta(days=1)
+        self.db.add(ConsultaIA(fecha=ayer, dispositivo_id=self.disp[1].id))
+        self.db.commit()
+        self.preguntar()
+        self.assertEqual({f.fecha: f.dispositivo_id for f in self.filas()},
+                         {ayer: None, ri._hoy_lima(): self.disp[0].id})
+
+    def test_la_purga_diaria_tambien_desvincula(self):
+        from scripts.purgar_crudos import desvincular_consultas_ia
+        self.db.add(ConsultaIA(fecha=ri._hoy_lima() - timedelta(days=1), dispositivo_id=self.disp[0].id))
+        self.db.commit()
+        self.assertEqual(desvincular_consultas_ia(self.db), 1)
+        self.assertEqual(desvincular_consultas_ia(self.db), 0)
+
+
+class AnonimizarTest(unittest.TestCase):
+    def test_reemplaza_nombres_y_numeros(self):
+        casos = {
+            "¿Me pagó Rosa Quispe hoy?": "me pagó [NOMBRE] hoy",
+            "me pagó hoy yuleisy": "me pagó hoy [NOMBRE]",              # nombre raro, en minúscula
+            "JUAN PEREZ PAGO 20": "[NOMBRE] pago 20",
+            "me pagó [nombre] Mamani": "me pagó [NOMBRE]",              # apellido que se le escapó a la app
+            "cuánto mandó julio": "cuánto mandó [NOMBRE]",
+            "pagos del 987 654 321": "pagos del [NUMERO]",
+            "DNI 45678912": "dni [NUMERO]",
+            "rosalinda@gmail.com me pagó": "[NOMBRE] me pagó",
+        }
+        for texto, esperado in casos.items():
+            with self.subTest(texto=texto):
+                self.assertEqual(anonimizar(texto), esperado)
+        self.assertEqual(anonimizar("me pagó Plata hoy", "Plata"), "me pagó [NOMBRE] hoy")   # lo marcó la IA
+
+    def test_conserva_lo_util(self):
+        for texto in ("fue yape o plin", "después de las 2 de la tarde mellapearon", "cuánto llevo desde el almuerzo",
+                      "quién me mandó plata ayer en la noche", "cuánto me cayó de mis hijos esta semana",
+                      "quién me yapeó 15 lucas", "cuánto hice en julio", "me yapearon 8.50 a las 2:30"):
+            with self.subTest(texto=texto):
+                self.assertEqual(anonimizar(texto), texto)
+
+
+class VocabularioTest(Base_):
+    def test_paises(self):
+        pe = self.c.get("/api/v1/app/vocabulario?pais=pe").json()
+        self.assertEqual((pe["pais"], pe["completo"], [b["clave"] for b in pe["billeteras"]]),
+                         ("PE", True, ["yape", "plin"]))
+        self.assertTrue(all(pe["frases"][i] for i in ia.INTENCIONES))
+        for pais in ("BO", "CO", "MX", "AR", "CL", "EC"):
+            with self.subTest(pais=pais):
+                d = self.c.get("/api/v1/app/vocabulario", params={"pais": pais}).json()
+                self.assertEqual(set(d), set(pe))
+                self.assertEqual(set(d["frases"]), set(ia.INTENCIONES))
+                self.assertFalse(d["completo"])
+                self.assertGreaterEqual(len(d["billeteras"]), 4)
+        r = self.c.get("/api/v1/app/vocabulario?pais=XX")
+        self.assertEqual((r.status_code, r.json()["detail"]["codigo"]), (404, "pais_no_disponible"))
+
+
 class AdminTest(Base_):
+    def test_preguntas_por_pais(self):
+        hoy = ri._hoy_lima()
+        for texto, pais, ok, n in (("cuánto hice hoy", "PE", True, 3), ("fue yape o plin", "PE", False, 2),
+                                   ("cuánto por nequi", "CO", False, 1)):
+            self.db.add_all([PreguntaAnonima(texto=texto, pais=pais, idioma="es", via="reglas" if ok else "ia",
+                                             entendido=ok, fecha=hoy) for _ in range(n)])
+        self.db.commit()
+
+        def pedir(**params):
+            return self.c.get("/api/v1/admin/consultas-ia", params=params,
+                              headers={"X-Admin-Token": TOKEN}).json()["preguntas"]
+
+        p = pedir()
+        self.assertEqual([(x["texto"], x["veces"]) for x in p["frecuentes"]],
+                         [("cuánto hice hoy", 3), ("fue yape o plin", 2), ("cuánto por nequi", 1)])
+        self.assertEqual([x["texto"] for x in p["no_entendidas"]], ["fue yape o plin", "cuánto por nequi"])
+        self.assertEqual((p["paises"], p["reglas"], p["ia"]), (["CO", "PE"], 3, 3))
+        co = pedir(pais="co")
+        self.assertEqual([x["texto"] for x in co["frecuentes"]], ["cuánto por nequi"])
+        self.assertEqual(co["paises"], ["CO", "PE"])
+
     def test_resumen_por_dia(self):
         hoy = ri._hoy_lima()
         for dias, disp, ok, ms in ((0, 0, True, 1000), (0, 0, False, 2000), (0, 1, True, 3000), (1, 0, True, 500),
@@ -247,8 +400,8 @@ class AdminTest(Base_):
                                    entendido=ok, milisegundos=ms))
         self.db.commit()
         d = self.c.get("/api/v1/admin/consultas-ia", headers={"X-Admin-Token": TOKEN}).json()
-        self.assertEqual([(x["consultas"], x["celulares"], x["porcentaje_entendido"], x["ms_promedio"])
-                          for x in d["por_dia"]], [(3, 2, 66.7, 2000), (1, 1, 100.0, 500)])
+        self.assertEqual([(x["consultas"], x["porcentaje_entendido"], x["ms_promedio"])
+                          for x in d["por_dia"]], [(3, 66.7, 2000), (1, 100.0, 500)])
         self.assertEqual((d["total"]["consultas"], d["total"]["porcentaje_entendido"]), (4, 75.0))
         self.assertAlmostEqual(d["total"]["costo_usd_aprox"], 4 * ri.USD_POR_CONSULTA, places=4)
 
@@ -265,7 +418,7 @@ class AdminTest(Base_):
 class PrivacidadTest(unittest.TestCase):
     def test_la_politica_explica_microfono_e_ia(self):
         fuente = Path("docs/legal/privacidad.md").read_text(encoding="utf-8")
-        for frase in ("El micrófono se usa solo para escuchar tu pregunta", "PagoOK no guarda el texto de la pregunta",
+        for frase in ("El micrófono se usa solo para escuchar tu pregunta", "Ayudar a mejorar PagoOK", "no podemos saber quién hizo cada pregunta",
                       "Anthropic", "hasta 30 días", "No se envían tus pagos"):
             self.assertIn(frase, fuente)
 

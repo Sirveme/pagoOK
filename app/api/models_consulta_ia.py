@@ -2,6 +2,8 @@
 
 Una fila por consulta enviada al modelo. A propósito NO guarda la pregunta, las
 etiquetas ni la respuesta: solo fecha, dispositivo, si se entendió y cuánto tardó.
+El dispositivo sirve para el tope del día; al día siguiente queda en NULL
+(preguntas.desvincular_consultas).
 
 Tabla creada por sql/consulta_ia_2026-12.sql.
 """
@@ -14,7 +16,7 @@ class ConsultaIA(Base):
     __tablename__ = "consulta_ia"
     id = Column(Integer, primary_key=True)
     fecha = Column(Date, nullable=False)   # día de Lima (el tope diario se cuenta con este día)
-    dispositivo_id = Column(Integer, ForeignKey("dispositivo.id", ondelete="CASCADE"), nullable=False)
+    dispositivo_id = Column(Integer, ForeignKey("dispositivo.id", ondelete="CASCADE"))
     entendido = Column(Boolean, nullable=False, default=False)
     milisegundos = Column(Integer, nullable=False, default=0)
 

@@ -78,13 +78,17 @@ la app que lo use:**
 
 | Categoría | Tipo de dato | ¿Recopilado? | ¿Compartido? | ¿Efímero? | ¿Obligatorio? | Propósito |
 | --- | --- | --- | --- | --- | --- | --- |
-| Actividad en la app | **Otro contenido generado por el usuario** (texto de la pregunta y etiquetas) | Sí | No | **No** | Opcional | *Funciones de la app* |
+| Actividad en la app | **Otro contenido generado por el usuario** (texto de la pregunta y etiquetas; preguntas anonimizadas) | Sí | No | **No** | Opcional | *Funciones de la app*, *Estadísticas* |
 | Actividad en la app | **Interacciones en la app** (conteo de consultas por celular) | Sí | No | No | Opcional | *Funciones de la app*, *Estadísticas* |
 
 - **Compartido = No:** Anthropic actúa como proveedor de servicios (procesa por
   encargo nuestro), y Google excluye ese caso de "compartir".
-- **Efímero = No:** PagoOK no guarda el texto, pero el proveedor lo conserva
-  hasta 30 días. Solo podría marcarse "Sí" con un acuerdo de retención cero.
+- **Efímero = No:** PagoOK guarda las preguntas anonimizadas y el proveedor
+  conserva el texto hasta 30 días.
+- **Opcional = Sí** depende de que exista el interruptor "Ayudar a mejorar
+  PagoOK" en la app y de que preguntar sea voluntario.
+- **Anonimizadas también se declaran:** el texto sale del celular, y Google llama
+  "recopilar" a eso aunque después no se asocie a nadie.
 - **Audio = no declarar** mientras la app no reciba ni envíe la voz: lo que se
   procesa solo en el celular no se declara. Si la app usa un reconocedor que
   envía audio por internet, revisar este punto antes de publicar.
