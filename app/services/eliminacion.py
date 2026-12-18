@@ -184,7 +184,7 @@ def datos_exportables(db: Session, empresa: Empresa) -> dict[str, list[dict]]:
             "consentimiento_version": d.consentimiento_version,
             "consentimiento_fecha": _fmt(d.consentimiento_fecha), "pais": d.pais,
             "bancos_declarados": ", ".join(d.bancos_declarados or []), "nivel_equipo": d.nivel_equipo,
-            "egresos_activo": d.egresos_activo,
+            "egresos_activo": d.egresos_activo, "ram_total_mb": d.ram_total_mb,
         } for d in db.query(Dispositivo).filter(Dispositivo.empresa_id == e.id).order_by(Dispositivo.id)],
         "ingresos": [_pago(p) for p in pagos if p.tipo != "egreso"],
         "egresos": [_pago(p) for p in pagos if p.tipo == "egreso"],

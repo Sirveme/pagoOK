@@ -146,6 +146,18 @@ def _fecha_flexible(valor) -> Optional[datetime]:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+RAM_MAXIMA_MB = 1024 * 1024   # 1 TB: más que eso es un error de unidades
+
+
+def _ram_valida(valor) -> Optional[int]:
+    """MB enteros, o None si no es un valor posible (no debe botar el heartbeat)."""
+    try:
+        mb = int(valor)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return mb if not isinstance(valor, bool) and 0 < mb <= RAM_MAXIMA_MB else None
+
+
 def guardar_campos_opcionales(disp: Dispositivo, data: dict) -> None:
     """Campos nuevos de registro/heartbeat/vinculación. Solo se tocan los que
     vienen; las versiones viejas de la app no los envían."""
@@ -161,6 +173,9 @@ def guardar_campos_opcionales(disp: Dispositivo, data: dict) -> None:
         disp.nivel_equipo = str(data["nivel_equipo"])[:20]
     if data.get("egresos_activo") is not None:
         disp.egresos_activo = bool(data["egresos_activo"])
+    ram = _ram_valida(data.get("ram_total_mb"))
+    if ram is not None:
+        disp.ram_total_mb = ram
 
 
 # =============================================================

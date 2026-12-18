@@ -44,6 +44,9 @@ class Dispositivo(Base):
     bancos_declarados = Column(JSON().with_variant(JSONB(), "postgresql"))
     nivel_equipo = Column(String(20))
     egresos_activo = Column(Boolean)
+    # RAM total que informa Android, en MB (algo menor que la comercial).
+    # NULL = la app no la envía. sql/ram_dispositivo_2026-12.sql
+    ram_total_mb = Column(Integer)
 
     empresa = relationship("Empresa")
 

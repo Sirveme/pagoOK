@@ -177,6 +177,16 @@ class TestersMetricasTest(unittest.TestCase):
         self.assertEqual([self._fila(j, k)["semaforo_version"] for k in ("a", "c", "b")],
                          ["verde", "amarillo", "rojo"])                 # 1.5.1 no informa el lector
 
+    def test_ram(self):
+        with self.engine.begin() as c:
+            c.execute(text("UPDATE dispositivo SET ram_total_mb = 3712 WHERE id = :i"), {"i": self.ids["a"]})
+        j = self._datos()
+        self.assertEqual(self._fila(j, "a")["ram_total_mb"], 3712)
+        self.assertIsNone(self._fila(j, "b")["ram_total_mb"])
+        r = self.client.get("/admin/testers-metricas.csv", headers=ADMIN)
+        ram = {f["Dispositivo"]: f["RAM (MB)"] for f in csv.DictReader(io.StringIO(r.content.decode("utf-8-sig")))}
+        self.assertEqual((ram[str(self.ids["a"])], ram[str(self.ids["b"])]), ("3712", "sin datos"))
+
     def test_agrupaciones(self):
         g = self._datos()["grupos"]
         marcas = {x["grupo"]: x for x in g["marca"]}
@@ -230,7 +240,7 @@ class TestersMetricasTest(unittest.TestCase):
                                                     "destino": "/admin/testers-metricas"})
         self.assertEqual(r.status_code, 200)
         html = r.text
-        for texto in ("Métricas de testers", "Exportar CSV", "Por marca", "Por rubro", "sin datos"):
+        for texto in ("Métricas de testers", "Exportar CSV", "Por marca", "Por rubro", "sin datos", "ramTxt(d.ram_total_mb)"):
             self.assertIn(texto, html)
         self.assertNotIn("token-admin-de-prueba", html)
         for blanco in ("#ffffff", "#fff;", "#fff ", "background:white"):

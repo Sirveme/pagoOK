@@ -47,7 +47,7 @@ PREGUNTA = {"texto": "¿cuánto me cayó desde que abrí?", "ahora": "2026-12-17
             "alias": ["mi esposo", "mis hijos"]}
 BUENA = {"entendido": True, "intencion": "total", "desde": "2026-12-17T06:00:00-05:00",
          "hasta": "2026-12-17T16:05:00-05:00", "billetera": "todas", "persona": None, "monto": None,
-         "aclarar": None}
+         "limite": None, "aclarar": None}
 
 
 class Base_(unittest.TestCase):
@@ -157,6 +157,26 @@ class InterpretarTest(Base_):
         self.modelo = {**BUENA, "intencion": "quienes_monto", "monto": 8, "aclarar": " ¿De hoy o de ayer? "}
         r = self.preguntar(texto="¿quién me yapeó 8 soles?")
         self.assertEqual((r["monto"], r["aclarar"]), (8.0, "¿De hoy o de ayer?"))
+
+    def test_ranking(self):
+        base = {**BUENA, "intencion": "ranking", "desde": "2026-12-01T00:00:00-05:00"}
+        for del_modelo, esperado in ((None, 1), (1, 1), (5, 5), (500, ia.MAX_LIMITE)):
+            with self.subTest(limite=del_modelo):
+                self.modelo = {**base, "limite": del_modelo}
+                self.assertEqual(self.preguntar(texto="mis mejores clientes del mes"), {**base, "limite": esperado})
+        del self.modelo["limite"]
+        self.assertEqual(self.preguntar()["limite"], 1)
+        for cambio in ({"limite": 0}, {"limite": -3}, {"limite": 2.5}, {"limite": "3"}, {"limite": True},
+                       {"monto": 8}):
+            with self.subTest(**cambio):
+                self.modelo = {**base, **cambio}
+                self.assertEqual(self.preguntar(), NO)
+
+    def test_limite_solo_en_ranking(self):
+        for intencion in set(ia.INTENCIONES) - {"ranking"}:
+            with self.subTest(intencion=intencion):
+                self.modelo = {**BUENA, "intencion": intencion, "monto": 8, "limite": 3}
+                self.assertIsNone(self.preguntar()["limite"])
 
     def test_persona_solo_del_texto_o_de_las_etiquetas(self):
         casos = [("¿me pagó Rosa Quispe hoy?", "rosa quispe", "Rosa Quispe"),
@@ -303,6 +323,10 @@ class PreguntasTest(Base_):
         # Reenviar el mismo lote no duplica.
         r = self.c.post(self.LOTE, json=cuerpo, headers={"X-Device-Token": "tok-1"})
         self.assertEqual((r.json()["guardadas"], len(self.guardadas())), (0, 3))
+
+    def test_lote_acepta_ranking(self):
+        self.lote({"texto": "top 5 de clientes", "intencion": "ranking"})
+        self.assertEqual([(f.texto, f.intencion) for f in self.guardadas()], [("top 5 de clientes", "ranking")])
 
     def test_lote_limites(self):
         self.assertEqual(self.c.post(self.LOTE, json={"preguntas": []}).status_code, 401)

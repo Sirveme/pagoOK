@@ -97,6 +97,7 @@ function n(v){ return v == null ? SD : esc(v); }
 function pctTxt(v, color){ return v == null ? SD : sem(color, esc(v)+" %"); }
 function latTxt(p50, p90, color){ return p50 == null ? SD : sem(color, esc(p50)+" s")+'<small>p90: '+esc(p90)+' s</small>'; }
 function incTxt(z, a, color){ return z == null ? SD : sem(color, esc(z)+" / "+esc(a)); }
+function ramTxt(mb){ return mb == null ? SD : (mb/1024).toFixed(1)+" GB"; }
 function cabecera(primera){
   return "<thead><tr>"+primera+"<th class='num'>Pagos (7 d)</th><th>Latencia mediana</th><th>Verde 24 h</th><th>Verde 7 d</th><th>Zombies / alarmas (7 d)</th>";
 }
@@ -108,7 +109,7 @@ function pintar(){
     t.innerHTML = cabecera("<th>Empresa</th><th>Equipo</th><th>App</th>") + "<th>Último pago</th><th>Último heartbeat</th></tr></thead><tbody>" +
       (datos.dispositivos.length ? datos.dispositivos.map(d =>
         "<tr><td>"+esc(d.empresa)+"<small>"+esc(d.rubro || "Sin rubro")+"</small></td>" +
-        "<td>"+esc([d.marca, d.modelo].filter(Boolean).join(" ") || ("Equipo "+d.dispositivo_id))+"<small>Android "+n(d.android)+" · #"+d.dispositivo_id+"</small></td>" +
+        "<td>"+esc([d.marca, d.modelo].filter(Boolean).join(" ") || ("Equipo "+d.dispositivo_id))+"<small>Android "+n(d.android)+" · RAM "+ramTxt(d.ram_total_mb)+" · #"+d.dispositivo_id+"</small></td>" +
         "<td>"+sem(d.semaforo_version, esc(d.app_version || "—"))+"</td>" +
         "<td class='num'>"+d.pagos_7d+"<small>total "+d.pagos_total+"</small></td>" +
         "<td>"+latTxt(d.latencia_p50_s, d.latencia_p90_s, d.semaforo_latencia)+"</td>" +
@@ -151,6 +152,7 @@ document.getElementById("leyenda").innerHTML =
 const notas = [
   "Sin contar la cuenta de revisión de Google Play ni las empresas demo" + (datos.excluidas.length ? " (" + datos.excluidas.map(esc).join(", ") + ")" : "") + ".",
   "Pagos: solo ingresos capturados por el equipo, sin pagos de prueba ni dudosos. Latencia: de la hora del aviso en el celular a la llegada al servidor, últimos " + datos.dias_latencia + " días.",
+  "RAM: la total que informa Android; suele ser algo menor que la que anuncia el fabricante.",
   "Tiempo en verde: aproximado por horas (estado que el equipo reportó al cerrar cada hora). Una hora sin heartbeat cuenta como fuera de verde.",
 ];
 if (!datos.incidentes_disponibles) notas.push("Zombies y alarmas: sin datos hasta que se cree la tabla de eventos (sql/incidentes_dispositivo_2026-11-17.sql).");

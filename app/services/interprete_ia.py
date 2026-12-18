@@ -38,9 +38,10 @@ TIEMPO_MAX_S = 4.0
 MAX_TOKENS = 1024   # incluye el razonamiento breve del modelo, no solo el JSON
 LIMA = timezone(timedelta(hours=-5))   # Perú no tiene horario de verano
 
-INTENCIONES = ("total", "hubo_pagos", "ultimo", "quienes_monto", "listar")
+INTENCIONES = ("total", "hubo_pagos", "ultimo", "quienes_monto", "listar", "ranking")
 BILLETERAS = ("yape", "plin", "todas")
 NO_ENTENDIDO = {"entendido": False}
+MAX_LIMITE = 100   # puestos de un ranking
 NOMBRE_OCULTO = "[NOMBRE]"   # lo que la app pone en lugar de un nombre propio
 
 _DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -58,6 +59,7 @@ _CAMPOS = {
     "billetera": _o_null({"type": "string", "enum": list(BILLETERAS)}),
     "persona": _o_null({"type": "string"}),
     "monto": _o_null({"type": "number"}),
+    "limite": _o_null({"type": "integer"}),
     "aclarar": _o_null({"type": "string"}),
 }
 ESQUEMA = {"type": "object", "properties": _CAMPOS, "required": list(_CAMPOS), "additionalProperties": False}
@@ -72,6 +74,7 @@ intencion:
 - ultimo: cuál fue el último pago.
 - quienes_monto: quién o quiénes pagaron un monto exacto. Sin monto exacto, usa listar.
 - listar: ver los pagos, o quiénes pagaron en un período.
+- ranking: quién o quiénes pagaron más dinero en total en un período ("mi mejor cliente", "quién me compró más", "top 5 de clientes"). Solo de mayor a menor y por suma de dinero: si pide quién pagó más veces, quién pagó menos o cuál fue el pago más grande, devuelve entendido false.
 Si pregunta con qué billetera le pagaron ("¿fue yape o plin?"), es ultimo con billetera todas.
 
 La pregunta suele venir de un reconocimiento de voz que escribe mal "yapear" (pagar por Yape): "me llamaron", "mellapearon" o "me llapearon" significan "me yapearon"; "llape" es "yape" y "plim" es "plin". Una frase que solo dice que le pagaron en un período ("me yapearon después de las 2") pide listar esos pagos. "A las 2" o "las 2", sin decir desde, antes ni después, es desde esa hora hasta una hora más tarde.
@@ -89,6 +92,8 @@ billetera: yape, plin o todas. Plin incluye los pagos que llegan por bancos (Int
 persona: cópiala tal como aparece en la pregunta, o usa exactamente una de las etiquetas si la pregunta se refiere a ella. "[NOMBRE]" es un nombre que la aplicación ocultó: si la pregunta es sobre esa persona, escribe exactamente [NOMBRE]. Nunca completes, corrijas ni agregues nombres. Si no menciona a nadie, null.
 
 monto: solo si la pregunta menciona un monto exacto en soles ("una luca" es 1, "china" es 0.50, "ferro" es 0.10, "quina" es 5, "gamba" es 100). Si no, null.
+
+limite: solo en ranking, cuántas personas pide ("los 3 mejores" es 3, "top 10" es 10). Si no dice un número, null, aunque hable en plural ("mis mejores clientes", "los que más me compran"): la aplicación mostrará una sola, sin preguntar. En las demás intenciones, null.
 
 aclarar: null casi siempre. Solo si la pregunta tiene dos lecturas razonables que cambian el resultado, una pregunta corta en español, de tú, para el usuario; completa igual los demás campos con la lectura más probable.
 
@@ -253,6 +258,15 @@ def _validar(d: Optional[dict], texto: str, ahora: datetime, alias: list[str]) -
     elif d["intencion"] == "quienes_monto":
         return dict(NO_ENTENDIDO)
 
+    limite = None
+    if d["intencion"] == "ranking":
+        if monto is not None:      # un ranking suma todos los pagos: no filtra por monto
+            return dict(NO_ENTENDIDO)
+        limite = 1 if d.get("limite") is None else d["limite"]
+        if type(limite) is not int or limite < 1:
+            return dict(NO_ENTENDIDO)
+        limite = min(limite, MAX_LIMITE)
+
     return {
         "entendido": True,
         "intencion": d["intencion"],
@@ -261,5 +275,6 @@ def _validar(d: Optional[dict], texto: str, ahora: datetime, alias: list[str]) -
         "billetera": d["billetera"],
         "persona": persona,
         "monto": monto,
+        "limite": limite,
         "aclarar": (d.get("aclarar") or "").strip()[:200] or None,
     }

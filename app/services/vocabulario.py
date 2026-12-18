@@ -8,7 +8,7 @@ reales de /admin/consultas-ia. Estar aquí NO habilita el registro en ese país
 """
 from __future__ import annotations
 
-VERSION = "2026-12-17"
+VERSION = "2026-12-18"
 
 
 def _b(clave: str, nombre: str, *variantes: str) -> dict:
@@ -18,7 +18,7 @@ def _b(clave: str, nombre: str, *variantes: str) -> dict:
 
 
 _DINERO = ["plata", "dinero", "efectivo", "pago", "pagos"]
-_SIN_FRASES = {"total": [], "hubo_pagos": [], "ultimo": [], "quienes_monto": [], "listar": []}
+_SIN_FRASES = {"total": [], "hubo_pagos": [], "ultimo": [], "quienes_monto": [], "listar": [], "ranking": []}
 
 
 def _preparado(codigo: str, nombre: str, moneda: dict, dinero: list[str], billeteras: list[dict]) -> dict:
@@ -49,6 +49,9 @@ PAISES: dict[str, dict] = {
             "quienes_monto": ["quién me pagó", "quién me yapeó", "quién me mandó", "de quién es el pago de"],
             "listar": ["quiénes me pagaron", "quiénes me yapearon", "muéstrame los pagos", "qué pagos hay",
                        "me yapearon después de"],
+            # Por total de dinero; sin número, solo el primero.
+            "ranking": ["mi mejor cliente", "mis mejores clientes", "quién me pagó más", "quién me yapeó más",
+                        "quién me compró más", "top de clientes", "ranking de clientes"],
         },
         # Lo que el reconocimiento de voz suele escribir mal -> lo que se dijo.
         "correcciones": {"mellapearon": "me yapearon", "me llapearon": "me yapearon", "me llamaron": "me yapearon",

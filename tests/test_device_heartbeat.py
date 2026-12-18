@@ -138,6 +138,21 @@ class DeviceHeartbeatTest(unittest.TestCase):
                              headers={"X-Device-Token": self.tokens["disp_a"]})
         self.assertEqual(r.status_code, 400)
 
+    def test_ram_total_mb(self):
+        def guardada():
+            with self.Session() as db:
+                return db.query(Dispositivo).filter_by(token=self.tokens["disp_a"]).one().ram_total_mb
+
+        self.assertEqual(self._hb(self.tokens["disp_a"]).status_code, 200)
+        self.assertIsNone(guardada())                        # app vieja: no la envía
+        self._hb(self.tokens["disp_a"], ram_total_mb=3712)
+        self.assertEqual(guardada(), 3712)
+        # Un valor imposible o ausente no bota el heartbeat ni borra el anterior.
+        for malo in (None, 0, -1, "mucha", True, [4], 4 * 1024 ** 3):
+            with self.subTest(ram=malo):
+                self.assertEqual(self._hb(self.tokens["disp_a"], ram_total_mb=malo).status_code, 200)
+                self.assertEqual(guardada(), 3712)
+
     # ---- Test 4: transición verde -> rojo incrementa alarma ----
     def test_alarma_incrementa_en_transicion_a_rojo(self):
         self._hb(self.tokens["disp_a"], estado="verde")

@@ -229,6 +229,7 @@ def calcular(db: Session, ahora: Optional[datetime] = None) -> dict:
             "marca": ((a.manufacturer if a else None) or d.manufacturer or "").strip().capitalize() or None,
             "modelo": (a.modelo if a else None) or d.modelo or None,
             "android": (a.android_version if a else None) or d.android_version or None,
+            "ram_total_mb": d.ram_total_mb,
             "app_version": app_version,
             "semaforo_version": estado_version,
             "pagos_total": p_total,
@@ -310,7 +311,8 @@ def _agrupar(dispositivos: list[dict], clave: str) -> list[dict]:
 
 COLUMNAS_CSV = [
     ("empresa", "Empresa"), ("rubro", "Rubro"), ("dispositivo_id", "Dispositivo"), ("marca", "Marca"),
-    ("modelo", "Modelo"), ("android", "Android"), ("app_version", "Versión app"),
+    ("modelo", "Modelo"), ("android", "Android"), ("ram_total_mb", "RAM (MB)"),
+    ("app_version", "Versión app"),
     ("semaforo_version", "Estado versión"), ("pagos_total", "Pagos total"), ("pagos_7d", "Pagos 7 días"),
     ("latencia_p50_s", "Latencia mediana (s)"), ("latencia_p90_s", "Latencia p90 (s)"),
     ("verde_24h_pct", "% verde 24 h"), ("verde_7d_pct", "% verde 7 días"),

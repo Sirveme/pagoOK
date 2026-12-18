@@ -45,7 +45,7 @@ Hay dos formas posibles. Si no se entendió, llega **solo** este campo:
 { "entendido": false }
 ```
 
-Si se entendió, llegan **siempre los 8 campos**:
+Si se entendió, llegan **siempre los 9 campos**:
 
 ```json
 { "entendido": true,
@@ -55,21 +55,37 @@ Si se entendió, llegan **siempre los 8 campos**:
   "billetera": "todas",
   "persona": null,
   "monto": null,
+  "limite": null,
   "aclarar": null }
 ```
 
 | Campo | Valores |
 | --- | --- |
-| `intencion` | `total`, `hubo_pagos`, `ultimo`, `quienes_monto`, `listar` |
+| `intencion` | `total`, `hubo_pagos`, `ultimo`, `quienes_monto`, `listar`, `ranking` |
 | `desde`, `hasta` | Nunca null. ISO 8601, siempre `-05:00`, sin milisegundos. `desde` ≤ `hasta` ≤ `ahora`; ambos extremos incluidos |
 | `billetera` | `yape`, `plin` (incluye bancos), `todas` |
 | `persona` | null, `[NOMBRE]` (la app pone el nombre que ocultó), una de las etiquetas enviadas (escrita igual) o un fragmento literal de `texto`. La app la busca en el celular |
-| `monto` | null o número mayor que 0, con hasta 2 decimales. Nunca null en `quienes_monto` |
+| `monto` | null o número mayor que 0, con hasta 2 decimales. Nunca null en `quienes_monto`; siempre null en `ranking` |
+| `limite` | Entero de 1 a 100 en `ranking` (1 si la pregunta no dice cuántos); null en las demás intenciones |
 | `aclarar` | null o una pregunta para el usuario, de hasta 200 caracteres |
 
 **Con `aclarar`:** muestra esa pregunta en lugar de responder. Los demás campos
 traen la lectura más probable. El servidor no recuerda la pregunta anterior: para
 continuar, envía una pregunta nueva y completa (por ejemplo, la original más la respuesta).
+
+**`ranking`** («¿quién es mi mejor cliente del mes?», «top 5 de clientes»): suma los pagos
+recibidos de cada persona entre `desde` y `hasta`, con los filtros `billetera` y `persona` si
+vienen, ordena de mayor a menor total y muestra los primeros `limite`. «Mis mejores clientes»,
+sin número, también llega con `limite` 1. No hay ranking por cantidad de pagos, de menor a
+mayor ni del pago más grande: esas preguntas llegan como no entendidas.
+
+```json
+{ "entendido": true, "intencion": "ranking",
+  "desde": "2026-12-01T00:00:00-05:00", "hasta": "2026-12-17T16:05:00-05:00",
+  "billetera": "todas", "persona": null, "monto": null, "limite": 5, "aclarar": null }
+```
+
+Una versión de la app que no conozca una `intencion` debe tratarla como no entendida.
 
 **Períodos por defecto:** sin período, de las 00:00 de hoy a `ahora`; en `ultimo`,
 los últimos 30 días; "desde que abrí", desde las 06:00.
@@ -117,7 +133,7 @@ X-Device-Token: <token del dispositivo>
 | `preguntas` | Sí | De 0 a 100 por envío |
 | `id` | Sí | UUID v4 **aleatorio** creado al encolar. Reenviar el mismo no duplica. No lo conserves después del envío ni lo derives del celular |
 | `texto` | Sí | Con `[NOMBRE]`. Vacío o de más de 300 caracteres: se ignora |
-| `intencion` | No | Las 5 de `interpretar`. Cualquier otro valor se guarda vacío |
+| `intencion` | No | Las 6 de `interpretar`. Cualquier otro valor se guarda vacío |
 | `entendido` | No | Por defecto `true` |
 | `fecha` | No | `AAAA-MM-DD`, día de Lima, sin hora. Si falta, es futura o tiene más de 30 días, se usa la de hoy |
 | `idioma` | No | Igual que en `interpretar` |
@@ -141,12 +157,12 @@ Países: `PE` (completo), `BO`, `CO`, `MX`, `AR`, `CL`, `EC` (preparados). Otro:
 `{"detail": {"codigo": "pais_no_disponible", "mensaje": "..."}}`.
 
 ```json
-{ "version": "2026-12-17", "pais": "PE", "nombre": "Perú", "completo": true,
+{ "version": "2026-12-18", "pais": "PE", "nombre": "Perú", "completo": true,
   "moneda": { "codigo": "PEN", "simbolo": "S/", "nombres": ["sol", "soles"] },
   "billeteras": [ { "clave": "yape", "nombre": "Yape", "variantes": ["yape", "yapes", "..."] } ],
   "dinero": ["plata", "dinero", "..."],
   "montos": { "luca": 1, "china": 0.5 },
-  "frases": { "total": ["cuánto hice", "..."], "hubo_pagos": [], "ultimo": [], "quienes_monto": [], "listar": [] },
+  "frases": { "total": ["cuánto hice", "..."], "hubo_pagos": [], "ultimo": [], "quienes_monto": [], "listar": [], "ranking": [] },
   "correcciones": { "mellapearon": "me yapearon" } }
 ```
 
