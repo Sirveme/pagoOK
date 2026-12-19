@@ -181,6 +181,6 @@ Países: `PE` (completo), `BO`, `CO`, `MX`, `AR`, `CL`, `EC` (preparados). Otro:
 # Antes de publicar la app
 
 - Actualizar la Seguridad de los datos en Play Console: [play-console.md](play-console.md), "Cambio de zWeb-22".
-- Leer `consentimiento_version` de `GET /api/v1/privacidad/version`. La vigente es `2026-12-v4`.
+- Leer `consentimiento_version` de `GET /api/v1/privacidad/version`. Hoy responde `2026-12-v4`: la v5 está publicada, pero no pide aceptar de nuevo (campo `publicada`).
 - Preferir el reconocimiento de voz en el celular. Si no está disponible, el servicio
   de voz de Android puede enviar el audio a su proveedor; la política ya lo explica.

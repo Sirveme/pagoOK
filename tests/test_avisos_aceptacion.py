@@ -267,12 +267,11 @@ class TestReemplazado(Comun):
 
 
 class TestPolitica(unittest.TestCase):
-    def test_explica_los_avisos_y_sigue_siendo_la_v4(self):
+    def test_explica_los_avisos(self):
         fuente = Path("docs/legal/privacidad.md").read_text(encoding="utf-8")
         parrafo = fuente.split("**Avisos por WhatsApp (opcionales).**")[1].split("\n")[0]
         for t in ("nombre de tu negocio", "nombre o modelo del celular", "hora", "WhatsApp (Meta)", "apagarlos"):
             self.assertIn(t, parrafo)
-        self.assertIn("Versión 2026-12-v4", fuente)
 
 
 class TestExportacion(Comun):

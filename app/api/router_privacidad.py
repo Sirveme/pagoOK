@@ -3,7 +3,8 @@
 Públicas:
   GET  /privacidad              política (docs/legal/privacidad.md) con índice
   GET  /privacidad.txt          la misma, en texto plano
-  GET  /api/v1/privacidad/version  {"version": "2026-10-v1"} (= consentimiento_version de la app)
+  GET  /api/v1/privacidad/version  {"version": la que se acepta en la app (= consentimiento_version),
+                                    "publicada": la del texto vigente}
   GET  /eliminar-cuenta         qué se borra + entrar al panel + formulario sin acceso
   POST /eliminar-cuenta/solicitud   formulario (5 por IP al día)
 
@@ -41,6 +42,13 @@ templates = Jinja2Templates(directory="templates")
 # Relativa al repo, no al directorio de trabajo del proceso (Railway puede arrancar en otro).
 RAIZ_REPO = Path(__file__).resolve().parents[2]
 RUTA_POLITICA = RAIZ_REPO / "docs" / "legal" / "privacidad.md"
+# La app pide aceptar de nuevo cuando la versión que recibe es DISTINTA de la que
+# el usuario aceptó. Un cambio que no toca lo que la app lee o envía se anota
+# aquí, {versión nueva: última que sí pidió aceptación}, y no se vuelve a pedir.
+# Una versión que no figura pide aceptación: es lo seguro si alguien lo olvida.
+SIN_NUEVA_ACEPTACION = {
+    "2026-12-v5": "2026-12-v4",     # datos del comprador de un plan, que solo se piden en la web
+}
 MAX_SOLICITUDES_IP_DIA = 5
 MENSAJE_SOLICITUD = ("Recibimos tu solicitud. Te contactaremos en un máximo de 15 días para confirmar "
                      "tu identidad y eliminar tus datos.")
@@ -144,7 +152,8 @@ def privacidad_txt():
 
 @router.get("/api/v1/privacidad/version")
 def api_version_privacidad():
-    return {"version": version_politica()}
+    publicada = version_politica()
+    return {"version": SIN_NUEVA_ACEPTACION.get(publicada, publicada), "publicada": publicada}
 
 
 # =============================================================

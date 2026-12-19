@@ -48,6 +48,7 @@
     <label for="direccion">Dirección</label>
     <input id="direccion" maxlength="200" autocomplete="street-address" value="{{ previo.direccion if previo.tipo == 'factura' else '' }}">
   </div>
+  <p class="sub" id="avisoDatos" style="margin:12px 0 0">Usamos estos datos solo para emitir tu comprobante electrónico ante SUNAT. <a href="/privacidad" target="_blank" rel="noopener">Privacidad</a></p>
   <p class="resultado error" id="error2" role="alert"></p>
   <button type="button" class="btn ancho" id="aPaso3">Continuar</button>
   <button type="button" class="btn sec ancho" data-volver="paso1">Volver</button>
@@ -77,6 +78,7 @@ function pintarCpe() {
   const tipo = valor("cpe_tipo");
   $("datosBoleta").classList.toggle("oculto", tipo !== "boleta");
   $("datosFactura").classList.toggle("oculto", tipo !== "factura");
+  $("avisoDatos").classList.toggle("oculto", tipo === "ninguno");
   $("error2").textContent = "";
 }
 document.querySelectorAll('input[name="cpe_tipo"]').forEach(i => i.addEventListener("change", pintarCpe));

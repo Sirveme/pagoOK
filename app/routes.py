@@ -1,60 +1,38 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse
-import httpx
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 import logging
 
+from app.admin.db import get_db
 from app.config import get_settings
+from app.services import cobros
 
 logger = logging.getLogger("pagook")
 settings = get_settings()
 templates = Jinja2Templates(directory="templates")
+templates.env.filters["soles"] = cobros.soles
 
 router = APIRouter()
 
 
-async def detectar_pais_por_ip(ip: str) -> str:
-    """Devuelve codigo ISO de 2 letras. Default PE para IPs privadas/locales."""
-    if not ip or ip.startswith(("127.", "192.168.", "10.", "172.")):
-        return "PE"
-    return "PE"
+# Los planes salen de plan_pagook. Si la base no responde, la página principal
+# se muestra igual con estos (los de sql/planes_pagook_2026-12.sql).
+PLANES_RESPALDO = (
+    {"nombre": "Flash", "dias": 7, "precio": 2},
+    {"nombre": "OK", "dias": 30, "precio": 5},
+    {"nombre": "Sabio", "dias": 365, "precio": 50},
+)
 
 
-async def obtener_precio_pais(codigo_pais: str) -> dict:
-    """Consulta Gestix para precio localizado. Fallback a PE si falla."""
-    fallback = {
-        "codigo": "PE",
-        "pais": "PE",
-        "pais_nombre": "Peru",
-        "bandera": "PE",
-        "moneda": "PEN",
-        "simbolo": "S/",
-        "precio": "5",
-        "precio_minimo": "10",
-        "minimo_celulares": 2,
-        "billeteras": ["Yape", "Plin"],
-        "activo": True,
-    }
+def planes_publicos(db: Session) -> list[dict]:
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
-            r = await client.get(f"{settings.api_backend_server}/api/v1/precios/pais/{codigo_pais}")
-            if r.status_code == 200:
-                return r.json()
-    except Exception as e:
-        logger.warning(f"No se pudo obtener precio {codigo_pais}: {e}")
-    return fallback
-
-
-async def obtener_tabla_precios() -> list:
-    """Tabla comparativa de precios. Fallback a [] si falla."""
-    try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
-            r = await client.get(f"{settings.api_backend_server}/api/v1/precios/tabla")
-            if r.status_code == 200:
-                return r.json()
-    except Exception as e:
-        logger.warning(f"No se pudo obtener tabla precios: {e}")
-    return []
+        return [{"nombre": p.nombre, "dias": p.dias, "precio": p.precio} for p in cobros.planes(db)]
+    except SQLAlchemyError as exc:
+        logger.warning(f"Página principal: planes de respaldo ({type(exc).__name__})")
+        db.rollback()
+        return list(PLANES_RESPALDO)
 
 
 def contexto_base(request: Request) -> dict:
@@ -68,18 +46,9 @@ def contexto_base(request: Request) -> dict:
 
 
 @router.get("/", response_class=HTMLResponse)
-async def landing(request: Request):
-    ip = request.client.host if request.client else ""
-    pais_codigo = await detectar_pais_por_ip(ip)
-    precio = await obtener_precio_pais(pais_codigo)
-    tabla_precios = await obtener_tabla_precios()
-    
+def landing(request: Request, db: Session = Depends(get_db)):
     contexto = contexto_base(request)
-    contexto.update({
-        "pais_detectado": pais_codigo,
-        "precio": precio,
-        "tabla_precios": tabla_precios,
-    })
+    contexto["planes"] = planes_publicos(db)
     return templates.TemplateResponse("landing.html", contexto)
 
 

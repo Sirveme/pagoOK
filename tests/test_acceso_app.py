@@ -656,12 +656,12 @@ class TestEliminarConCelular(Base_):
 class TestPrivacidad(Base_):
     def test_politica_menciona_celular_nombre_y_rubro(self):
         fuente = Path("docs/legal/privacidad.md").read_text(encoding="utf-8")
-        self.assertIn("Versión 2026-12-v4", fuente)
+        self.assertIn("Versión 2026-12-v5", fuente)
         seccion4 = fuente.split("## 4.")[1].split("\n## ")[0]
-        for palabra in ("número de celular", "nombre", "rubro", "No pedimos documento de identidad"):
+        for palabra in ("número de celular", "nombre", "rubro", "no pedimos documento de identidad"):
             self.assertIn(palabra, seccion4)
         self.assertIn("código para entrar", fuente.split("## 5.")[1].split("\n## ")[0])
-        self.assertEqual(self.c.get("/api/v1/privacidad/version").json(), {"version": "2026-12-v4"})
+        self.assertEqual(self.c.get("/api/v1/privacidad/version").json(), {"version": "2026-12-v4", "publicada": "2026-12-v5"})
 
 
 if __name__ == "__main__":

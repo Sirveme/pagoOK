@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 
+{% block description %}pagoOK avisa al cajero cuando llega el pago real por Yape, Plin o transferencia.{% if planes %} Planes desde {{ planes[0].precio | soles }}.{% endif %}{% endblock %}
+
 {% block json_ld %}
 <script type="application/ld+json">
 {
@@ -21,13 +23,15 @@
       "addressCountry": "PE"
     }
   },
-  "offers": {
-    "@type": "Offer",
-    "price": "{{ precio.precio }}",
-    "priceCurrency": "{{ precio.moneda }}",
-    "priceValidUntil": "2027-12-31",
-    "availability": "https://schema.org/InStock"
-  },
+  "offers": [{% for p in planes %}
+    {
+      "@type": "Offer",
+      "name": {{ ("Plan " ~ p.nombre ~ " · " ~ p.dias ~ " días") | tojson }},
+      "price": "{{ '%.2f' % p.precio }}",
+      "priceCurrency": "PEN",
+      "availability": "https://schema.org/InStock"
+    }{% if not loop.last %},{% endif %}{% endfor %}
+  ],
   "inLanguage": "es"
 }
 </script>
@@ -60,13 +64,19 @@
     <strong class="pagook-inline">pagoOK</strong> le avisa al instante al celular de tu vendedor cuando el pago por Yape, Plin o transferencia ha llegado <strong>de verdad</strong> a tu cuenta. Sin llamadas, sin dudas, sin que tengas que estar pendiente.
   </p>
 
-  <!-- OFERTA -->
+  <!-- PLANES -->
   <div class="oferta-box">
-    <div class="oferta-etiqueta">Precio de lanzamiento</div>
-    <div class="oferta-precio">{{ precio.simbolo }}<span>{{ precio.precio }}</span><small>/mes</small></div>
-    <div class="oferta-por">por celular</div>
-    <div class="oferta-nota">💡 Mínimo 2 celulares (tú + 1 vendedor) = S/10/mes</div>
-    <div class="oferta-limite">Solo primeros 100 clientes</div>
+    <div class="oferta-etiqueta">Elige por cuántos días</div>
+    <div class="oferta-planes">
+      {% for p in planes %}
+      <div class="oferta-plan">
+        <div class="oferta-plan-nombre">Plan {{ p.nombre }}</div>
+        <div class="oferta-plan-precio">{{ p.precio | soles }}</div>
+        <div class="oferta-plan-dias">{{ p.dias }} días</div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="oferta-nota">💡 Precio por negocio, no por celular. Empiezas con una prueba gratis.</div>
   </div>
 
   <!-- STATS -->
@@ -447,12 +457,19 @@
 
 <!-- PRECIO GRANDE -->
 <section class="precio-seccion" id="precio">
-  <p class="seccion-titulo-mini">Precio justo</p>
+  <p class="seccion-titulo-mini">Planes</p>
   <h2 class="seccion-h2">Un precio justo<br>para lo que te <span>ahorra</span></h2>
   <div class="caja-precio">
-    <div class="sello-oferta">★ Oferta de lanzamiento</div>
-    <div class="precio-gigante">{{ precio.simbolo }}<span>{{ precio.precio }}</span><small>/mes</small></div>
-    <div class="precio-por">por cada celular</div>
+    <div class="sello-oferta">★ Prueba gratis al empezar</div>
+    <ul class="precio-planes">
+      {% for p in planes %}
+      <li>
+        <span><strong>Plan {{ p.nombre }}</strong><small>{{ p.dias }} días</small></span>
+        <b>{{ p.precio | soles }}</b>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="precio-por">por negocio, no por celular</div>
 
     <div class="precio-incluye">
       <div class="precio-incluye-titulo">Incluye:</div>
@@ -462,18 +479,15 @@
         <li>Historial completo de pagos del día</li>
         <li>Notificaciones en tiempo real por WhatsApp</li>
         <li>Soporte por WhatsApp de lunes a sábado</li>
-        <li>Sin permanencia, cancelas cuando quieras</li>
+        <li>Sin permanencia ni cobros automáticos</li>
         <li>Actualizaciones automáticas sin costo</li>
       </ul>
-    </div>
-
-    <div class="precio-minimo-alert">
-      💡 Necesitas mínimo 2 celulares (tú + 1 vendedor) = <strong>S/10/mes</strong>
     </div>
 
     <a href="{{ whatsapp_link }}?text={{ whatsapp_mensaje|urlencode }}" class="precio-cta">
       Quiero empezar ahora →
     </a>
+    <a href="/pagar" class="precio-cuenta">Ya tengo cuenta: elegir mi plan</a>
   </div>
 </section>
 
@@ -488,7 +502,7 @@
     </div>
     <div class="faq-item">
       <div class="faq-pregunta">¿Cuánto cuesta pagoOK?</div>
-      <div class="faq-respuesta"><p>S/5 al mes por cada celular. Necesitas mínimo 2 celulares: el tuyo (donde llegan los pagos) y al menos uno de tu vendedor. Así que el mínimo mensual es S/10. Este precio es especial de lanzamiento, garantizado para los primeros 100 clientes mientras mantengan el servicio activo. Sin permanencia, sin contratos largos.</p></div>
+      <div class="faq-respuesta"><p>Eliges por cuántos días: {% for p in planes %}Plan {{ p.nombre }}, {{ p.dias }} días por {{ p.precio | soles }}{% if loop.last %}.{% else %}; {% endif %}{% endfor %} El precio es por negocio, no por celular. Empiezas con una prueba gratis y no hay contratos ni cobros automáticos.</p></div>
     </div>
     <div class="faq-item">
       <div class="faq-pregunta">¿Con qué bancos y billeteras funciona?</div>
@@ -504,15 +518,15 @@
     </div>
     <div class="faq-item">
       <div class="faq-pregunta">¿Necesito cambiar mi cuenta bancaria o darte mis claves?</div>
-      <div class="faq-respuesta"><p>No. pagoOK no accede a tu cuenta bancaria, no necesita tu clave, no te pide DNI ni datos sensibles. Solo lee las notificaciones que ya llegan a tu celular, así como lees tú mismo las notificaciones de WhatsApp. Todo queda en tu control.</p></div>
+      <div class="faq-respuesta"><p>No. pagoOK no accede a tu cuenta bancaria, no necesita tu clave y no te pide DNI para registrarte. El DNI o RUC solo se usa si compras un plan, para emitir tu boleta o factura. Solo lee las notificaciones que ya llegan a tu celular, así como lees tú mismo las notificaciones de WhatsApp. Todo queda en tu control.</p></div>
     </div>
     <div class="faq-item">
       <div class="faq-pregunta">¿Puedo tener más de un vendedor?</div>
-      <div class="faq-respuesta"><p>Sí. Puedes tener tantos vendedores como necesites, cada uno con su celular. Cada celular cuesta S/5 al mes. Si tienes 3 vendedores + tú, son 4 celulares = S/20 al mes.</p></div>
+      <div class="faq-respuesta"><p>Sí. Puedes tener tantos vendedores como necesites, cada uno con su celular. El plan es por negocio: cuesta lo mismo con uno o con varios celulares.</p></div>
     </div>
     <div class="faq-item">
       <div class="faq-pregunta">¿Puedo cancelar cuando quiera?</div>
-      <div class="faq-respuesta"><p>Sí, sin penalidades ni permanencia. Pagas mensualmente. Si cancelas, el servicio sigue activo hasta que termine el mes que ya pagaste. Después de eso simplemente deja de funcionar, sin cargos adicionales.</p></div>
+      <div class="faq-respuesta"><p>Sí, sin penalidades ni permanencia. No hay cobros automáticos: cada plan dura los días que pagaste y tú decides si compras otro. Si se termina, pagoOK sigue guardando los pagos que llegan y los vuelves a ver cuando activas un plan.</p></div>
     </div>
     <div class="faq-item">
       <div class="faq-pregunta">¿Funciona en Colombia, Ecuador o Bolivia?</div>
@@ -528,7 +542,7 @@
     </div>
     <div class="faq-item">
       <div class="faq-pregunta">¿Cómo les pago?</div>
-      <div class="faq-respuesta"><p>Por Yape, Plin, transferencia bancaria o depósito. Recibirás una factura electrónica emitida por nuestro propio sistema Facturalo.pro, con todo en regla para que puedas descargar como gasto de tu negocio.</p></div>
+      <div class="faq-respuesta"><p>Con Yape o Plin, desde tu cuenta en pagook.pro. Eliges el plan, pagas y tu cuenta se activa cuando validamos el pago, normalmente en segundos. Te damos boleta o factura electrónica.</p></div>
     </div>
   </div>
 </section>
@@ -571,32 +585,11 @@
   </a>
 </div>
 
-<!-- Reemplazos necesarios:                         -->
-<!-- 1. URLs WhatsApp: wa.me/51967317946?text=Hola... -->
-<!--    POR: {{ whatsapp_link }}?text={{ whatsapp_mensaje|urlencode }} -->
-<!-- 2. fetch('/api/v1/encuestas/inbound', ...)     -->
-<!--    POR: fetch(`${window.PAGOOK_CONFIG.apiBase}/api/v1/encuestas/inbound`, ...) -->
-<!-- 3. S/<span>5</span> POR {{ precio.simbolo }}<span>{{ precio.precio }}</span> -->
-<!-- 4. Eliminar <style> inline (ya va en pagook.css) -->
-<!-- 5. Eliminar <script> inline (ya va en pagook.js) -->
-
-<div style="padding: 40px 20px; text-align: center; color: white; background: #7a0e0e; min-height: 100vh; font-family: sans-serif;">
-  <h1 style="font-family: Georgia, serif; font-size: 36px; margin-bottom: 20px;">pago<span style="color: #f5a623;">OK</span></h1>
-  <p style="font-size: 18px; margin-bottom: 30px;">Landing en construccion - pegar contenido de pagook_landing_v2.html</p>
-  <p style="color: #f5a623;">Precio detectado para {{ pais_detectado }}: {{ precio.simbolo }}{{ precio.precio }}/mes</p>
-  <p style="margin-top: 40px;">
-    <a href="{{ whatsapp_link }}?text={{ whatsapp_mensaje|urlencode }}" style="color: #f5a623; text-decoration: underline;">
-      Escribenos por WhatsApp
-    </a>
-  </p>
-</div>
-
 <script>
   window.PAGOOK_CONFIG = {
     apiBase: "{{ api_base }}",
     whatsappLink: "{{ whatsapp_link }}",
-    pais: "{{ pais_detectado }}",
-    simbolo: "{{ precio.simbolo }}"
+    pais: "PE"
   };
 </script>
 {% endblock %}

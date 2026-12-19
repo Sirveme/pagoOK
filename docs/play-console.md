@@ -97,6 +97,14 @@ Política: versión **2026-12-v4**, en la línea "Versión" de
 `docs/legal/privacidad.md` (de ahí la lee `/api/v1/privacidad/version`). Publicarla
 cuando Google apruebe la app **1.9.12** (9123), para que el aviso de consentimiento llegue con la función.
 
+**Versión 2026-12-v5 (compra de planes).** Agrega los datos del comprador (DNI o
+RUC, nombre, dirección y titular del Yape o Plin) y su envío a Facturalo y SUNAT.
+**No cambia** Data safety ni pide aceptar de nuevo en la app: esos datos se piden
+solo en la web (`/pagar`) y la app no los recopila. Volver a revisar si la app
+llega a abrir `/pagar` dentro de una WebView: Google cuenta lo que se recopila en
+las WebView que controla la app. Las versiones que no piden nueva aceptación se
+anotan en `SIN_NUEVA_ACEPTACION` (`app/api/router_privacidad.py`).
+
 **Audio y dictado (1.9.12, 9123).** En *Archivos de audio → Grabaciones de voz o
 sonido*: **no marcar** ni recopilado ni compartido.
 

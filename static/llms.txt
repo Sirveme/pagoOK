@@ -22,9 +22,11 @@ pagoOK solves both by reading banking notifications on the owner phone (Android 
 
 ## Pricing
 
-- S/5 PEN per month per phone (launch price for first 100 customers, lifetime)
-- Minimum 2 phones = S/10/month
-- No contracts, cancel anytime
+- Priced per business, not per phone. Free trial for new accounts.
+- Plan Flash: 7 days, S/ 2 (PEN)
+- Plan OK: 30 days, S/ 5 (PEN)
+- Plan Sabio: 365 days, S/ 50 (PEN)
+- Paid with Yape or Plin. No contracts, no automatic charges
 - Support via WhatsApp Mon-Sat
 
 ## Who it is for

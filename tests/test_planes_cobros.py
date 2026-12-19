@@ -3,15 +3,18 @@
 SQLite en memoria; Facturalo y la API de RUC son dobles.
 Ejecutar:  python -m unittest tests.test_planes_cobros
 """
+import json
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from unittest import mock
 
 from tests.test_avisos_desconexion import ADMIN, Base_
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from app.admin import superadmin
 from app.api import router_pagar
@@ -645,6 +648,53 @@ class TestWeb(CobrosBase):
                                       json=LATIDO).json()["cuenta"]
         self.assertIn("Tu plan está activo hasta el", cuenta["texto"])
         self.assertNotIn("S/", str(cuenta))
+
+
+class TestPaginaPrincipal(CobrosBase):
+    def test_muestra_los_planes_de_la_base(self):
+        self.db.get(PlanPagook, "ok").precio = Decimal("6.50")
+        self.db.commit()
+        r = self.web().get("/")
+        self.assertEqual(r.status_code, 200)
+        for t in ("Plan Flash", "Plan OK", "Plan Sabio", "7 días", "30 días", "365 días", "S/ 2<", "S/ 6.50", "S/ 50"):
+            self.assertIn(t, r.text)
+        for viejo in ("S/5", "S/10", "por cada celular", "100 clientes", "Landing en construccion"):
+            self.assertNotIn(viejo, r.text)
+        ld = json.loads(r.text.split('<script type="application/ld+json">')[1].split("</script>")[0])
+        self.assertEqual([o["price"] for o in ld["offers"]], ["2.00", "6.50", "50.00"])
+
+    def test_sin_la_tabla_usa_el_respaldo(self):
+        with mock.patch("app.routes.cobros.planes", side_effect=OperationalError("x", {}, Exception("caída"))):
+            r = self.web().get("/")
+        self.assertEqual(r.status_code, 200)
+        for t in ("S/ 2<", "S/ 5<", "S/ 50<"):
+            self.assertIn(t, r.text)
+
+    def test_ningun_texto_publico_dice_el_precio_viejo(self):
+        for ruta in ("/llms.txt", "/static/js/pagook.js", "/videos"):
+            self.assertNotIn("S/5", self.web().get(ruta).text, ruta)
+
+
+class TestPoliticaV5(CobrosBase):
+    def test_datos_del_comprador(self):
+        fuente = Path("docs/legal/privacidad.md").read_text(encoding="utf-8")
+        seccion = lambda n: fuente.split(f"## {n}.")[1].split("\n## ")[0]   # noqa: E731
+        for t in ("DNI", "RUC", "titular del Yape o Plin"):
+            self.assertIn(t, seccion(4))
+        for t in ("Facturalo", "SUNAT"):
+            self.assertIn(t, seccion(6))
+        self.assertIn("número del comprobante", seccion(8))
+
+    def test_la_v5_no_pide_aceptar_otra_vez_pero_la_siguiente_si(self):
+        """La app pide aceptar si `version` es distinta de la que ya aceptó."""
+        self.assertEqual(self.web().get("/api/v1/privacidad/version").json(),
+                         {"version": "2026-12-v4", "publicada": "2026-12-v5"})
+        with mock.patch("app.api.router_privacidad.version_politica", return_value="2027-01-v6"):
+            self.assertEqual(self.web().get("/api/v1/privacidad/version").json()["version"], "2027-01-v6")
+
+    def test_aviso_en_el_paso_del_comprobante(self):
+        paso2 = self.web(self.cliente).get("/pagar").text.split('id="paso2"')[1].split("</section>")[0]
+        self.assertIn("Usamos estos datos solo para emitir tu comprobante electrónico ante SUNAT.", paso2)
 
 
 class TestAdmin(CobrosBase):

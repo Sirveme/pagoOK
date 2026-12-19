@@ -159,7 +159,7 @@ document.getElementById('formEncuesta').addEventListener('submit', async (e) => 
 async function compartir() {
   const datos = {
     title: 'pagoOK - Valida Yape y Plin al instante',
-    text: '¿Tu vendedor te dice "sí me yapearon"? Con pagoOK lo confirmas en 2 segundos. Desde S/5 al mes.',
+    text: '¿Tu vendedor te dice "sí me yapearon"? Con pagoOK lo confirmas en 2 segundos.',
     url: 'https://pagook.pro',
   };
   if (navigator.share) {
