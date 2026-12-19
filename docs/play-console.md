@@ -89,14 +89,44 @@ la app que lo use:**
   PagoOK" en la app y de que preguntar sea voluntario.
 - **Anonimizadas también se declaran:** el texto sale del celular, y Google llama
   "recopilar" a eso aunque después no se asocie a nadie.
-- **Audio = no declarar** mientras la app no reciba ni envíe la voz: lo que se
-  procesa solo en el celular no se declara. Si la app usa un reconocedor que
-  envía audio por internet, revisar este punto antes de publicar.
+- **Audio = no marcar** (revisado el 2026-12-19 para la 1.9.12, 9123). Ver
+  "Audio y dictado", más abajo.
 - El permiso `RECORD_AUDIO` necesita el aviso previo en la app, al tocar el botón.
 
 Política: versión **2026-12-v4**, en la línea "Versión" de
 `docs/legal/privacidad.md` (de ahí la lee `/api/v1/privacidad/version`). Publicarla
-junto con la app **1.9.11** (9114), para que el aviso de consentimiento llegue con la función.
+cuando Google apruebe la app **1.9.12** (9123), para que el aviso de consentimiento llegue con la función.
+
+**Audio y dictado (1.9.12, 9123).** En *Archivos de audio → Grabaciones de voz o
+sonido*: **no marcar** ni recopilado ni compartido.
+
+- **Qué hace la app** (comprobado en el APK 9123): llama al `SpeechRecognizer` de
+  Android. Prueba primero el reconocedor del propio celular y, si no puede, el
+  servicio de voz del sistema, que puede usar internet. La app solo recibe texto:
+  no graba (`AudioRecord`/`MediaRecorder`), ignora `onBufferReceived` y no incluye
+  un SDK de voz.
+- **Qué dice Google:** "recopilar" es transmitir datos *desde tu app* fuera del
+  dispositivo, incluidos sus SDK. Tener un permiso no obliga a declarar si no se
+  recopila ni se comparte. En los casos parecidos (pagos, subida directa a Drive) no se
+  declara lo que otro servicio recibe directamente y la app nunca recopila ni ve.
+- **Límite:** la ayuda no menciona el reconocimiento de voz del sistema, y la
+  documentación de Android avisa que es probable que envíe el audio a servidores.
+  "No marcar" es nuestra interpretación, no una respuesta de Google.
+- **Si Google lo objeta:** marcar *Grabaciones de voz o sonido* como recopilado,
+  no compartido, no efímero (no podemos garantizar cuánto lo conserva el servicio
+  de voz), opcional, con propósito *Funciones de la app*. Ajustar a la vez la política.
+- **Volver a revisar** si la app graba o guarda audio, lo envía a nuestro servidor,
+  usa `EXTRA_AUDIO_SOURCE` o `onBufferReceived`, o suma un SDK de voz.
+- **El texto dictado sí se declara**, en la tabla de arriba (*Otro contenido
+  generado por el usuario*).
+- **Pendiente en la app:** el aviso del micrófono dice "PagoOK no guarda ni envía tu
+  voz", pero no que el servicio de voz de Android puede procesarla por internet. La
+  política sí lo explica. Texto propuesto: "PagoOK no guarda ni envía tu voz. La
+  convierte en texto el servicio de voz de tu Android, que puede usar internet."
+
+Fuentes: [Seguridad de los datos](https://support.google.com/googleplay/android-developer/answer/10787469?hl=es-419),
+[SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer),
+[RecognizerIntent](https://developer.android.com/reference/android/speech/RecognizerIntent).
 
 **Si se comparte.** Los pagos **confirmados** se envían a la cuenta de la empresa
 y a los sistemas que el propio usuario conecta por API/webhook (p. ej.
