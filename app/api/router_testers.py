@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.admin import superadmin
 from app.admin.db import get_db
-from app.admin.estilo_oscuro import CSS_BASE
+from app.admin.estilo_oscuro import BOTON_COBROS, CSS_BASE
 from app.services import metricas_testers
 
 router = APIRouter(tags=["admin-testers"])
@@ -48,7 +48,7 @@ def testers_html(request: Request, db: Session = Depends(get_db)):
         return HTMLResponse(superadmin.html_login("/admin/testers-metricas", "Métricas de testers"), status_code=401)
     datos = metricas_testers.calcular(db)
     # "</" escapado: un nombre de empresa no puede cerrar el <script>.
-    return HTMLResponse(_PLANTILLA.replace("__CSS_BASE__", CSS_BASE)
+    return HTMLResponse(_PLANTILLA.replace("__CSS_BASE__", CSS_BASE).replace("__BOTON_COBROS__", BOTON_COBROS)
                         .replace("__DATOS_JSON__", json.dumps(datos).replace("</", "<\\/")))
 
 
@@ -77,6 +77,7 @@ __CSS_BASE__
     <div class="resumen" id="resumen"></div>
     <span>
       <a class="boton" href="/admin/testers-metricas.csv">Exportar CSV</a>
+      __BOTON_COBROS__
       <a class="boton" href="/admin/dispositivos/estado">Estado de dispositivos</a>
       <a class="salir" href="/admin/salir">Salir</a>
     </span>

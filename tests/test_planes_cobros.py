@@ -722,6 +722,21 @@ class TestAdmin(CobrosBase):
         self.assertEqual(datos["por_plan"], [{"plan": "OK", "ventas": 1, "total": "5.00"}])
         self.assertEqual(len(datos["por_dia"]), 1)
 
+    def test_contador_por_confirmar(self):
+        url = "/api/v1/admin/cobros/por-confirmar"
+        self.assertEqual(self.web(self.cliente).get(url).status_code, 401)
+        c = self.web(admin=True)
+        o = self.orden()
+        self.assertEqual(c.get(url).json(), {"por_confirmar": 0})
+        cobros.pedir_revision(self.db, o.id, self.ahora)
+        self.assertEqual(c.get(url).json(), {"por_confirmar": 1})
+        for pagina in ("/admin/dispositivos/estado", "/admin/testers-metricas", "/admin/cobros", "/admin/embudo",
+                       "/admin/marcas", "/admin/avisos", "/admin/testers-uso", "/admin/consultas-ia"):
+            r = c.get(pagina)
+            self.assertEqual(r.status_code, 200, pagina)
+            self.assertEqual(r.text.count('id="navCobros"'), 1, pagina)
+            self.assertNotIn("__BOTON", r.text)
+
     def test_no_acepta_otro_monto(self):
         o, p = self.orden(), self.pago(monto="4.00")
         cobros.pedir_revision(self.db, o.id, self.ahora)

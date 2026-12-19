@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.admin.db import get_db
 from app.admin.models import CodigoInvitacion, Empresa
 from app.admin import superadmin
-from app.admin.estilo_oscuro import CSS_BASE
+from app.admin.estilo_oscuro import BOTON_COBROS, CSS_BASE
 from app.api.models_device import DeviceEstadoActual
 from app.api.models_cuenta import CuentaApi
 from app.api.models_webhook import Dispositivo, NotificacionRaw
@@ -990,6 +990,7 @@ __CSS_BASE__
     <span class="umbrales" id="umbrales"></span>
     <span>
       <button type="button" id="btn-inactivos">Mostrar inactivos</button>
+      __BOTON_COBROS__
       <a class="boton" href="/admin/testers-metricas">Métricas de testers</a>
       <a class="salir" href="/admin/salir">Salir</a>
     </span>
@@ -1211,5 +1212,5 @@ setInterval(refrescar, 30000);
 </script>
 </body></html>"""
     # "</" escapado: un nombre de empresa no puede cerrar el <script>.
-    return plantilla.replace("__CSS_BASE__", CSS_BASE).replace(
+    return plantilla.replace("__CSS_BASE__", CSS_BASE).replace("__BOTON_COBROS__", BOTON_COBROS).replace(
         "__DATOS_JSON__", _json.dumps(datos).replace("</", "<\\/"))

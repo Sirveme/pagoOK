@@ -3,6 +3,7 @@
   GET  /admin/cobros                                HTML (cookie de /admin/acceso)
   GET  /admin/cobros/{codigo}/comprobante.pdf       boleta o factura
   GET  /api/v1/admin/cobros                         JSON (cookie o X-Admin-Token)
+  GET  /api/v1/admin/cobros/por-confirmar           {por_confirmar: n}  contador de los paneles
   POST /api/v1/admin/cobros/{codigo}/confirmar      {pago_id}  «Es este pago»
   POST /api/v1/admin/cobros/{codigo}/rechazar       {motivo}   (lo lee el cliente)
   POST /api/v1/admin/cobros/{codigo}/reintentar     comprobante pendiente
@@ -118,6 +119,13 @@ def cobros_json(request: Request, x_admin_token: Optional[str] = Header(default=
                 db: Session = Depends(get_db)):
     _autorizar(request, x_admin_token)
     return calcular(db)
+
+
+@router.get("/api/v1/admin/cobros/por-confirmar")
+def por_confirmar_json(request: Request, x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+                       db: Session = Depends(get_db)):
+    _autorizar(request, x_admin_token)
+    return {"por_confirmar": db.query(OrdenPago.id).filter(OrdenPago.estado == POR_CONFIRMAR).count()}
 
 
 @router.post("/api/v1/admin/cobros/{codigo}/confirmar")

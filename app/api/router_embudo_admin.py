@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.admin import superadmin
 from app.admin.db import get_db
-from app.admin.estilo_oscuro import CSS_BASE
+from app.admin.estilo_oscuro import BOTON_COBROS, CSS_BASE
 from app.services import confiabilidad_marcas, embudo_testers
 
 router = APIRouter(tags=["admin-embudo"])
@@ -139,7 +139,7 @@ _NAV = """
       <a class="boton" href="/admin/testers-uso">Uso</a>
       <a class="boton" href="/admin/testers-metricas">Métricas</a>
       <a class="boton" href="/admin/avisos">Avisos</a>
-      <a class="boton" href="/admin/cobros">Cobros</a>
+      """ + BOTON_COBROS + """
       <a class="boton" href="/admin/consultas-ia">IA</a>
       <a class="boton" href="/admin/dispositivos/estado">Estado</a>
       <a class="salir" href="/admin/salir">Salir</a>"""

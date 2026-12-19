@@ -46,3 +46,24 @@ CSS_BASE = """
   .sem.verde::before { background:var(--verde); } .sem.amarillo::before { background:var(--ambar); }
   .sem.rojo::before { background:var(--rojo); } .sem.gris { color:var(--txt-mute); }
 """
+
+# Botón «Cobros» con el número de órdenes por confirmar. Se pide aparte, para no
+# sumar una consulta a cada panel, y se actualiza cada minuto; el número también
+# sale en el título de la pestaña, para verlo sin tenerla delante.
+BOTON_COBROS = """<a class="boton" href="/admin/cobros" id="navCobros">Cobros</a>
+<script>
+(function () {
+  const boton = document.getElementById("navCobros"), titulo = document.title;
+  async function contar() {
+    try {
+      const r = await fetch("/api/v1/admin/cobros/por-confirmar", { credentials: "same-origin", cache: "no-store" });
+      if (!r.ok) return;
+      const n = (await r.json()).por_confirmar;
+      boton.textContent = n ? "Cobros: " + n + " por confirmar" : "Cobros";
+      boton.style.cssText = n ? "background:#f5a623;border-color:#f5a623;color:#1a0a0a;font-weight:700" : "";
+      document.title = (n ? "(" + n + ") " : "") + titulo;
+    } catch (e) {}
+  }
+  contar(); setInterval(contar, 60000);
+})();
+</script>"""
