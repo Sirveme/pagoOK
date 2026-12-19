@@ -4,6 +4,18 @@
 <h1>Hola, {{ yo.usuario.nombre }}</h1>
 <p class="sub">{{ yo.empresa.razon_social }} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}</p>
 
+{% if yo.usa_planes %}
+<div class="tarjeta">
+  <h2>Tu plan</h2>
+  <p>{% if yo.cuenta.activa_hasta %}{{ yo.cuenta.texto }}
+    {% elif yo.cuenta.estado == 'prueba' %}Prueba gratis: te quedan {{ yo.cuenta.dias_restantes }} día(s).
+    {% elif yo.cuenta.estado == 'vencida' %}{{ yo.cuenta.texto.split('.')[0] }}.
+    {% else %}La cuenta está suspendida.{% endif %}</p>
+  {% if yo.cuenta.estado != 'suspendida' %}<a class="btn" style="text-decoration:none" href="/pagar">{{ 'Renovar' if yo.cuenta.activa_hasta else 'Elegir plan' }}</a>{% endif %}
+  <a class="btn sec" style="text-decoration:none" href="/panel/comprobantes">Mis comprobantes</a>
+</div>
+{% endif %}
+
 {% if tarjeta_avisos %}
 <div class="tarjeta" id="tarjetaAvisos">
   <h2>¿Quieres que te avisemos por WhatsApp si un celular deja de escuchar pagos?</h2>

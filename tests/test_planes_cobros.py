@@ -1,0 +1,709 @@
+"""zWeb-23: planes de PagoOK, validación del pago y comprobantes.
+
+SQLite en memoria; Facturalo y la API de RUC son dobles.
+Ejecutar:  python -m unittest tests.test_planes_cobros
+"""
+import os
+import unittest
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from unittest import mock
+
+from tests.test_avisos_desconexion import ADMIN, Base_
+
+from fastapi.testclient import TestClient
+
+from app.admin import superadmin
+from app.api import router_pagar
+from app.api.deps_empresa import COOKIE_SESION, crear_sesion
+from app.api.models_cobro import OrdenPago, PlanPagook
+from app.api.models_cuenta import CuentaApi, generar_api_key, hash_api_key
+from app.api.models_multiempresa import Membresia, Usuario
+from app.api.models_pago_uso import PagoUso
+from app.api.models_webhook import Dispositivo, PagoDetectado
+from app.api.parser import parsear
+from app.main import app
+from app.services import cobros, comprobantes_planes as cpe, conciliacion, cuenta_empresa, eliminacion, facturalo, ruc_club
+
+VARIABLES = {"PAGOOK_EMPRESA_COBRO_ID": "1", "PAGOOK_COBRO_YAPE": "900 111 222", "PAGOOK_COBRO_PLIN": "900111333",
+             "PAGOOK_COBRO_TITULAR": "PERU SISTEMAS PRO EIRL", "CLUB_RUC_API_KEY": "", "FACTURALO_API_KEY": "k",
+             "FACTURALO_API_SECRET": "s", "FACTURALO_SERIE_BOLETA": "", "FACTURALO_SERIE_FACTURA": "",
+             "FACTURALO_BASE_URL": ""}
+BOLETA = dict(cpe_tipo="boleta", cpe_doc="45678912", cpe_nombre="Rosa Quispe Mamani")
+RUC = "20615446565"
+LATIDO = {"estado": "verde", "ultimo_ping_guardian_ok": 0, "ultimo_pago_bancario": 0, "pings_fallidos_consecutivos": 0,
+          "veces_zombie_total": 0, "manufacturer": "Xiaomi", "modelo": "X", "android_version": "15", "app_version": "1.9.12"}
+YAPE = "com.bcp.innovacxion.yapeapp"
+
+
+class FacturaloFalso:
+    """Facturalo en memoria: como el real, NO rechaza referencias repetidas."""
+    def __init__(self):
+        self.emitidos, self.caido, self.corta_despues = {}, False, False
+        self.llamadas = 0
+
+    def buscar(self, ref):
+        if self.caido:
+            raise facturalo.FacturaloError("Sin respuesta de Facturalo (ConnectTimeout).")
+        return next((c for c in self.emitidos.values() if c["ref"] == ref), None)
+
+    def emitir(self, **kw):
+        self.llamadas += 1
+        n = len(self.emitidos) + 1
+        c = {"id": f"id-{n}", "numero_formato": f"B001-{n:08d}", "estado": "encolado", "igv": 0,
+             "total": float(kw["total"]), "ref": kw["referencia"], "datos": kw}
+        self.emitidos[c["id"]] = c
+        if self.corta_despues:
+            raise facturalo.FacturaloError("Sin respuesta de Facturalo (ReadTimeout).")
+        return c
+
+
+class CobrosBase(Base_):
+    def setUp(self):
+        super().setUp()
+        self._env = mock.patch.dict(os.environ, VARIABLES)
+        self._env.start()
+        router_pagar.reiniciar_limite_ruc()
+        ruc_club._cache.clear()
+        # La empresa 1 (self.empresa) es la que cobra; la cliente está en prueba.
+        self.assertEqual(self.empresa.id, 1)
+        self.cliente = self._empresa("bodega-rosa", "Bodega Rosa", "+51922222222")
+        cuenta_empresa.iniciar_prueba(self.cliente, self.ahora, dias=3)
+        self.db.add_all([
+            PlanPagook(codigo="flash", nombre="Flash", precio=Decimal("2.00"), dias=7, orden=1, activo=True,
+                       exige_comprobante=False),
+            PlanPagook(codigo="ok", nombre="OK", precio=Decimal("5.00"), dias=30, orden=2, activo=True,
+                       exige_comprobante=True),
+            PlanPagook(codigo="sabio", nombre="Sabio", precio=Decimal("50.00"), dias=365, orden=3, activo=True,
+                       exige_comprobante=True),
+        ])
+        self.db.commit()
+        self.fact = FacturaloFalso()
+        self._dobles = [mock.patch.object(facturalo, "buscar_por_referencia", self.fact.buscar),
+                        mock.patch.object(facturalo, "emitir", self.fact.emitir)]
+        for d in self._dobles:
+            d.start()
+
+    def tearDown(self):
+        for d in self._dobles:
+            d.stop()
+        self._env.stop()
+        super().tearDown()
+
+    def _usuario(self, empresa):
+        return self.db.query(Usuario).join(Membresia).filter(Membresia.empresa_id == empresa.id).first()
+
+    def _otra(self):
+        otra = self._empresa("otra", "Otra", "+51933333333")
+        cuenta_empresa.iniciar_prueba(otra, self.ahora)
+        self.db.commit()
+        return otra
+
+    def orden(self, plan="ok", titular="Rosa Quispe Mamani", empresa=None, ahora=None, **datos):
+        empresa = empresa or self.cliente
+        return cobros.crear_orden(self.db, empresa, self._usuario(empresa).id, plan_codigo=plan, titular=titular,
+                                  ahora=ahora or self.ahora, **{**BOLETA, **datos})
+
+    def pago(self, monto="5.00", titular="Rosa Quispe Mamani", minutos=2, **kw):
+        datos = dict(empresa_id=1, metodo="yape", monto=Decimal(monto), moneda="PEN", titular=titular, tipo="ingreso",
+                     recibido_en=(self.ahora + timedelta(minutes=minutos)).replace(tzinfo=None))
+        p = PagoDetectado(**{**datos, **kw})
+        self.db.add(p)
+        self.db.commit()
+        return p
+
+    def evaluar(self, orden, minutos=3):
+        return cobros.evaluar(self.db, orden.id, self.ahora + timedelta(minutes=minutos))
+
+    def web(self, empresa=None, admin=False):
+        c = TestClient(app, follow_redirects=False)
+        if empresa is not None:
+            c.cookies.set(COOKIE_SESION, crear_sesion(self.db, self._usuario(empresa).id, empresa.id))
+        if admin:
+            c.cookies.set(superadmin.COOKIE_SUPERADMIN, superadmin._crear_valor())
+        return c
+
+
+class TestDias(CobrosBase):
+    def _fecha(self, dt):
+        return cuenta_empresa._aware(dt).astimezone(cuenta_empresa.TZ_LIMA).date()
+
+    def test_suma_los_dias_de_la_prueba_vigente(self):
+        o = self.orden()
+        self.pago()
+        self.evaluar(o)
+        self.db.refresh(self.cliente)
+        self.assertEqual(self.cliente.estado_cuenta, "activa")
+        self.assertEqual(self._fecha(self.cliente.plan_hasta), self._fecha(self.ahora + timedelta(days=33)))
+
+    def test_suma_los_dias_del_plan_vigente(self):
+        cuenta_empresa.sumar_plan(self.cliente, "ok", 30, self.ahora)
+        antes = self.cliente.plan_hasta
+        cuenta_empresa.sumar_plan(self.cliente, "flash", 7, self.ahora)
+        self.assertEqual(cuenta_empresa._aware(self.cliente.plan_hasta),
+                         cuenta_empresa._aware(antes) + timedelta(days=7))
+
+    def test_vencida_cuenta_desde_hoy(self):
+        self.cliente.prueba_fin = self.ahora - timedelta(days=20)
+        self.assertEqual(cuenta_empresa.refrescar_estado(self.db, self.cliente, self.ahora), "vencida")
+        cuenta_empresa.sumar_plan(self.cliente, "flash", 7, self.ahora)
+        self.assertEqual(self._fecha(self.cliente.plan_hasta), self._fecha(self.ahora + timedelta(days=7)))
+
+    def test_el_plan_vence_solo_y_los_textos_no_llevan_precio_ni_enlace(self):
+        cuenta_empresa.sumar_plan(self.cliente, "flash", 7, self.ahora)
+        self.db.commit()
+        info = cuenta_empresa.info_cuenta(self.db, self.cliente, self.ahora)
+        self.assertEqual(info["estado"], "activa")
+        self.assertRegex(info["texto"], r"^Tu plan está activo hasta el \d\d/\d\d/\d{4}\.$")
+        info = cuenta_empresa.info_cuenta(self.db, self.cliente, self.ahora + timedelta(days=12))
+        self.assertEqual((info["estado"], info["texto"]),
+                         ("vencida", "Tu plan terminó. Tu plan se gestiona en tu cuenta de PagoOK."))
+        for prohibido in ("S/", "http", "pagar"):
+            self.assertNotIn(prohibido, info["texto"])
+
+    def test_prueba_terminada(self):
+        info = cuenta_empresa.info_cuenta(self.db, self.cliente, self.ahora + timedelta(days=4))
+        self.assertEqual(info["texto"], "Tu prueba terminó. Tu plan se gestiona en tu cuenta de PagoOK.")
+
+    def test_activada_a_mano_no_vence(self):
+        cuenta_empresa.sumar_plan(self.cliente, "flash", 7, self.ahora)
+        cuenta_empresa.activar(self.cliente)
+        self.assertEqual(cuenta_empresa.refrescar_estado(None, self.cliente, self.ahora + timedelta(days=900)), "activa")
+
+
+class TestNombre(unittest.TestCase):
+    def test_coincidencia(self):
+        c = cobros.titular_coincide
+        self.assertTrue(c("ROSA QUISPE MAMANI", "quispe mamani rosa"))      # orden y mayúsculas
+        self.assertTrue(c("José Pérez", "jose perez gutierrez"))            # tildes
+        self.assertTrue(c("Rosa Quis*", "Rosa Quispe Mamani"))              # recortado por la billetera
+        self.assertFalse(c("Rosa Flores Mamani", "Rosa Quispe Mamani"))     # una palabra contradice
+        self.assertFalse(c("Carlos Ruiz", "Rosa Quispe"))
+        self.assertIsNone(c("Rosa", "Rosa Quispe"))                         # una sola palabra
+        self.assertIsNone(c("Rosa Q.", "Rosa Quispe"))
+        self.assertIsNone(c("", "Rosa Quispe"))
+        self.assertIsNone(c(None, "Rosa Quispe"))
+
+
+class TestCoincidencia(CobrosBase):
+    def test_unica_por_nombre_activa_sola(self):
+        o = self.orden()
+        self.pago(titular="Otra Persona Distinta")
+        p = self.pago(titular="QUISPE MAMANI ROSA")
+        o = self.evaluar(o)
+        self.assertEqual((o.estado, o.validada_por, o.pago_id), ("pagada", "nombre", p.id))
+        self.db.refresh(p)
+        self.assertEqual((p.reclamo_producto, p.reclamo_orden), (cobros.PRODUCTO, o.codigo))
+        self.assertEqual(self.db.query(PagoUso).filter_by(pago_id=p.id).one().referencia_externa, o.codigo)
+
+    def test_dos_candidatos_queda_por_confirmar(self):
+        o = self.orden()
+        self.pago()
+        self.pago(minutos=3)
+        o = self.evaluar(o, 4)
+        self.assertEqual(o.estado, "por_confirmar")
+        self.db.refresh(self.cliente)
+        self.assertEqual(self.cliente.estado_cuenta, "prueba")
+
+    def test_pago_sin_nombre_queda_por_confirmar(self):
+        o = self.orden()
+        self.pago(titular="", metodo="plin")
+        self.assertEqual(self.evaluar(o).estado, "por_confirmar")
+
+    def test_dos_ordenes_para_el_mismo_pago_no_se_adivina(self):
+        a, b = self.orden(), self.orden(empresa=self._otra())
+        self.pago()
+        self.assertEqual((self.evaluar(a).estado, self.evaluar(b).estado), ("por_confirmar", "por_confirmar"))
+
+    def test_nunca_por_otro_monto_ni_por_pagos_que_no_valen(self):
+        o = self.orden()
+        self.pago(monto="4.99")
+        self.pago(monto="50.00")
+        self.pago(minutos=-1)                           # antes de la orden
+        self.pago(es_prueba=True)
+        self.pago(tipo="egreso")
+        self.pago(tipo_incierto=True)
+        self.pago(consumido=True)
+        self.pago(empresa_id=self.cliente.id)           # no llegó a la cuenta de cobro
+        self.pago(confirmacion_usuario="confirmado_interno")
+        self.assertEqual(self.evaluar(o).estado, "esperando")
+
+    def test_fuera_de_los_10_minutos_no_es_automatico(self):
+        o = self.orden()
+        self.pago(minutos=11)
+        self.assertEqual(self.evaluar(o, 12).estado, "esperando")
+        o = cobros.volver_a_buscar(self.db, o.id, self.ahora + timedelta(minutes=12))
+        self.assertEqual(o.estado, "pagada")
+
+    def test_codigo_de_seguridad(self):
+        o = self.orden(titular="Nombre Que No Calza")
+        bueno = self.pago(titular="Rosa Quispe", minutos=20, codigo_seguridad="135")
+        self.pago(titular="Luis Soto", minutos=21, codigo_operacion="00012999")
+        o = cobros.guardar_codigo(self.db, o.id, "135", self.ahora + timedelta(minutes=22))
+        self.assertEqual((o.estado, o.validada_por, o.pago_id), ("pagada", "codigo", bueno.id))
+
+    def test_codigo_por_los_ultimos_3_de_la_operacion(self):
+        o = self.orden(titular="Nombre Que No Calza")
+        self.pago(titular="Luis Soto", codigo_operacion="00012999")
+        self.assertEqual(cobros.guardar_codigo(self.db, o.id, "999", self.ahora).estado, "pagada")
+
+    def test_codigo_repetido_o_de_plin_no_activa(self):
+        o = self.orden(titular="Nombre Que No Calza")
+        self.pago(titular="Ana Beltran", metodo="plin", codigo_operacion="1135")
+        self.assertEqual(cobros.guardar_codigo(self.db, o.id, "135", self.ahora).estado, "esperando")
+        self.pago(titular="Luis Soto", codigo_seguridad="135")
+        self.pago(titular="Ana Paz", codigo_seguridad="135")
+        self.assertEqual(self.evaluar(o).estado, "por_confirmar")
+
+    def test_si_el_codigo_contradice_no_vale_el_nombre(self):
+        o = self.orden()
+        cobros.guardar_codigo(self.db, o.id, "135", self.ahora)
+        self.pago(codigo_seguridad="777")
+        self.assertEqual(self.evaluar(o).estado, "esperando")
+
+    def test_tope_de_codigos(self):
+        o = self.orden()
+        for c in ("001", "002", "003", "004", "005"):
+            cobros.guardar_codigo(self.db, o.id, c, self.ahora)
+        for c in ("006", "12a"):
+            with self.assertRaises(cobros.CobroError):
+                cobros.guardar_codigo(self.db, o.id, c, self.ahora)
+
+    def test_vence_a_las_24_horas_pero_no_si_esta_por_confirmar(self):
+        o = self.orden()
+        self.assertEqual(self.evaluar(o, 24 * 60 - 1).estado, "esperando")
+        self.assertEqual(self.evaluar(o, 24 * 60).estado, "vencida")
+        o = cobros.pedir_revision(self.db, o.id, self.ahora + timedelta(hours=25))
+        self.assertEqual(o.estado, "por_confirmar")
+        self.assertEqual(self.evaluar(o, 72 * 60).estado, "por_confirmar")
+
+    def test_el_aviso_que_llega_activa_el_plan(self):
+        self.db.add(Dispositivo(empresa_id=1, token="tok_cobro", nombre="Xiaomi", activo=True))
+        self.db.commit()
+        o = self.orden(plan="flash", ahora=datetime.now(timezone.utc) - timedelta(minutes=1), cpe_tipo="ninguno")
+        r = TestClient(app).post("/api/v1/notificaciones/inbound", headers={"X-Device-Token": "tok_cobro"}, json={
+            "package": YAPE, "titulo": "Confirmación de Pago",
+            "texto": "Yape! Rosa Quispe Mamani te envió un pago por S/ 2. El cód. de seguridad es: 135"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(OrdenPago, o.id).estado, "pagada")
+        self.assertEqual(self.db.get(PagoDetectado, r.json()["pago_id"]).codigo_seguridad, "135")
+
+    def test_parser_codigo_de_seguridad(self):
+        p = parsear(YAPE, "Confirmación de Pago",
+                    "Yape! JUAN PEREZ te envió un pago por S/ 5. El cód. de seguridad es: 049")
+        self.assertEqual(p["codigo_seguridad"], "049")
+
+
+class TestReclamo(CobrosBase):
+    """Un pago se usa UNA vez, sea del Club, del panel o de PagoOK."""
+    def setUp(self):
+        super().setUp()
+        llave = generar_api_key()
+        self.db.add(CuentaApi(empresa_id=1, nombre="ClubDeContadores-ok", api_key_hash=hash_api_key(llave), activa=True))
+        self.db.commit()
+        self.api = TestClient(app, headers={"X-API-Key": llave})
+
+    def test_pago_reclamado_dos_veces_falla(self):
+        p = self.pago()
+        self.assertTrue(conciliacion.reclamar_fila(self.db, p.id, 1, cobros.PRODUCTO, "PK-1000"))
+        self.assertFalse(conciliacion.reclamar_fila(self.db, p.id, 1, cobros.PRODUCTO, "PK-2000"))
+
+    def test_dos_ordenes_no_usan_el_mismo_pago(self):
+        otra = self._otra()
+        a, b, p = self.orden(), self.orden(empresa=otra, titular="Ana Paz"), self.pago()
+        cobros.confirmar_admin(self.db, a.id, p.id, self.ahora + timedelta(minutes=3))
+        with self.assertRaises(cobros.CobroError):
+            cobros.confirmar_admin(self.db, b.id, p.id, self.ahora + timedelta(minutes=3))
+        self.db.refresh(otra)
+        self.assertEqual((otra.estado_cuenta, otra.plan_hasta), ("prueba", None))
+
+    def test_si_otro_lo_reclama_en_el_ultimo_instante_no_se_suma_nada(self):
+        o, p = self.orden(), self.pago()
+        with mock.patch.object(cobros, "reclamar_fila", return_value=False):
+            self.assertEqual(self.evaluar(o).estado, "esperando")
+        self.db.add(PagoUso(pago_id=p.id, empresa_id=1, sistema_que_uso="X", referencia_externa="1"))
+        self.db.commit()
+        with mock.patch.object(cobros, "decidir", return_value=(p, "nombre")):   # segunda barrera: UNIQUE(pago_id)
+            self.assertEqual(self.evaluar(o).estado, "esperando")
+        self.db.refresh(self.cliente)
+        self.assertIsNone(self.cliente.plan_hasta)
+
+    def test_pago_del_club_no_lo_usa_pagook(self):
+        for ruta, cuerpo in (("reclamar", {}), ("marcar-usado", {"referencia_externa": "SUSC-9"})):
+            with self.subTest(ruta):
+                p = self.pago()
+                r = self.api.post(f"/api/v1/pagos/{p.id}/{ruta}", json=cuerpo)
+                self.assertEqual(r.status_code, 200, r.text)
+                self.db.expire_all()
+                self.assertEqual(p.reclamo_producto, "ClubDeContadores-ok")
+        o = self.orden()
+        self.assertEqual(self.evaluar(o).estado, "esperando")
+        with self.assertRaises(cobros.CobroError):
+            cobros.confirmar_admin(self.db, o.id, p.id, self.ahora)
+
+    def test_pago_de_pagook_no_lo_usa_el_club_ni_el_panel(self):
+        o, p = self.orden(), self.pago()
+        self.assertEqual(self.evaluar(o).estado, "pagada")
+        self.assertEqual(self.api.post(f"/api/v1/pagos/{p.id}/reclamar").status_code, 409)
+        self.assertEqual(self.api.post(f"/api/v1/pagos/{p.id}/marcar-usado",
+                                       json={"referencia_externa": "SUSC-9"}).status_code, 409)
+        r = self.api.post("/api/v1/pagos/consultar", json={
+            "monto": "5.00", "fecha_hora_declarada": (self.ahora + timedelta(minutes=2)).isoformat()}).json()
+        self.assertEqual((r["nivel"], r["motivo"]), ("sin_coincidencia", "ya_usado"))
+        with self.assertRaises(conciliacion.PagoYaUsado):
+            conciliacion.marcar_usado_panel(self.db, empresa_id=1, usuario_nombre="Ana", pago_id=p.id,
+                                            referencia_externa="X")
+
+    def test_marcar_usado_desde_el_panel_tambien_deja_la_marca(self):
+        p = self.pago()
+        conciliacion.marcar_usado_panel(self.db, empresa_id=1, usuario_nombre="Ana", pago_id=p.id,
+                                        referencia_externa="B1")
+        self.assertEqual(self.api.post(f"/api/v1/pagos/{p.id}/reclamar").status_code, 409)
+        self.assertEqual(self.evaluar(self.orden()).estado, "esperando")
+
+
+class TestComprobante(CobrosBase):
+    def pagada(self, **kw):
+        o = self.orden(**kw)
+        self.pago(monto=str(o.precio))
+        return self.evaluar(o)
+
+    def test_emite_una_sola_vez(self):
+        o = self.pagada()
+        self.assertEqual(o.cpe_estado, "pendiente")
+        t = self.ahora + timedelta(minutes=3)
+        cpe.ciclo(self.db, t)
+        with mock.patch.object(facturalo, "consultar", return_value={"estado": "aceptado"}):
+            cpe.ciclo(self.db, t + timedelta(hours=1))
+        cpe.reintentar(self.db, o.id, t + timedelta(hours=2))
+        self.db.refresh(o)
+        self.assertEqual((o.cpe_estado, o.cpe_numero, o.cpe_sunat, self.fact.llamadas),
+                         ("emitido", "B001-00000001", "aceptado", 1))
+        d = self.fact.emitidos["id-1"]["datos"]
+        self.assertEqual((d["tipo"], d["doc"], d["total"], d["referencia"]),
+                         ("boleta", "45678912", Decimal("5.00"), f"PAGOOK-ORDEN-{o.id}"))
+
+    def test_si_se_corta_despues_de_emitir_no_hay_segundo_comprobante(self):
+        o = self.pagada()
+        self.fact.corta_despues = True
+        t = self.ahora + timedelta(minutes=3)
+        self.assertFalse(cpe.emitir_pendiente(self.db, o.id, t))
+        self.fact.corta_despues = False
+        self.assertTrue(cpe.emitir_pendiente(self.db, o.id, t + timedelta(minutes=5)))
+        self.assertEqual((self.fact.llamadas, len(self.fact.emitidos)), (1, 1))
+
+    def test_facturalo_caido_el_plan_queda_activo_y_se_reintenta(self):
+        self.fact.caido = True
+        o = self.pagada()
+        t = self.ahora + timedelta(minutes=3)
+        cpe.ciclo(self.db, t)
+        self.db.refresh(o)
+        self.db.refresh(self.cliente)
+        self.assertEqual((self.cliente.estado_cuenta, o.estado, o.cpe_estado), ("activa", "pagada", "pendiente"))
+        self.assertIn("Sin respuesta", o.cpe_error)
+        cpe.ciclo(self.db, t + timedelta(minutes=1))                                # todavía no le toca
+        self.db.refresh(o)
+        self.assertEqual(o.cpe_intentos, 1)
+        self.fact.caido = False
+        self.assertFalse(cpe.reintentar(self.db, o.id, t + timedelta(seconds=30)))  # muy seguido del anterior
+        o.cpe_tomado_en = datetime.now(timezone.utc) - timedelta(minutes=2)
+        self.db.commit()
+        r = TestClient(app).post(f"/api/v1/admin/cobros/{o.codigo}/reintentar", headers=ADMIN, json={})
+        self.assertEqual(r.json(), {"ok": True, "numero": "B001-00000001", "error": None})
+
+    def test_orden_tomada_por_otro_proceso_no_se_emite_en_paralelo(self):
+        o = self.pagada()
+        t = self.ahora + timedelta(minutes=3)
+        o.cpe_estado, o.cpe_tomado_en = "emitiendo", t
+        self.db.commit()
+        self.assertFalse(cpe.emitir_pendiente(self.db, o.id, t + timedelta(minutes=1)))
+        self.assertEqual(self.fact.llamadas, 0)
+        self.assertTrue(cpe.emitir_pendiente(self.db, o.id, t + timedelta(minutes=6)))   # aquel proceso murió
+
+    def test_sin_comprobante_solo_en_flash(self):
+        o = self.pagada(plan="flash", cpe_tipo="ninguno")
+        cpe.ciclo(self.db, self.ahora + timedelta(minutes=3))
+        self.assertEqual((o.estado, o.cpe_estado, self.fact.llamadas), ("pagada", "no_aplica", 0))
+
+
+class TestClienteFacturalo(unittest.TestCase):
+    """El cliente real: solo un 404 explícito permite emitir."""
+    def setUp(self):
+        e = mock.patch.dict(os.environ, VARIABLES)
+        e.start()
+        self.addCleanup(e.stop)
+
+    def _con(self, codigo, cuerpo):
+        import httpx
+        r = httpx.Response(codigo, json=cuerpo, request=httpx.Request("GET", "http://x"))
+        return mock.patch.object(facturalo.httpx, "request", return_value=r)
+
+    def test_buscar(self):
+        with self._con(404, {"detail": {"codigo": "NOT_FOUND"}}):
+            self.assertIsNone(facturalo.buscar_por_referencia("R"))
+        for codigo, cuerpo in ((404, {"detail": "Not Found"}), (500, {}), (401, {}), (200, {})):
+            with self.subTest(codigo), self._con(codigo, cuerpo), self.assertRaises(facturalo.FacturaloError):
+                facturalo.buscar_por_referencia("R")
+
+    def test_emitir_exonerado(self):
+        with self._con(200, {"comprobante": {"id": "a", "numero_formato": "F001-1", "igv": 0, "total": 50}}) as m:
+            facturalo.emitir(tipo="factura", doc=RUC, nombre="X", direccion="", descripcion="Plan",
+                             total=Decimal("50.00"), referencia="R",
+                             fecha_lima=datetime(2026, 12, 19, 10, 0, tzinfo=cuenta_empresa.TZ_LIMA))
+        cuerpo, cab = m.call_args.kwargs["json"], m.call_args.kwargs["headers"]
+        self.assertEqual((cuerpo["tipo_comprobante"], cuerpo["cliente"]["tipo_documento"]), ("01", "6"))
+        self.assertEqual(cuerpo["items"][0]["tipo_afectacion_igv"], "20")
+        self.assertEqual(cuerpo["items"][0]["precio_unitario"], 50.0)
+        self.assertEqual((cuerpo["fecha_emision"], cuerpo["referencia_externa"]), ("2026-12-19T10:00:00", "R"))
+        self.assertEqual(cab, {"X-API-Key": "k", "X-API-Secret": "s"})
+
+    def test_sin_credenciales(self):
+        with mock.patch.dict(os.environ, {"FACTURALO_API_SECRET": ""}), \
+                self.assertRaises(facturalo.FacturaloSinConfigurar):
+            facturalo.buscar_por_referencia("R")
+
+
+class TestOrden(CobrosBase):
+    def test_validaciones(self):
+        malos = [dict(titular="Rosa"), dict(plan="nada"), dict(cpe_doc="123"), dict(cpe_nombre="Rosa"),
+                 dict(cpe_tipo="ninguno"), dict(plan="sabio", cpe_tipo="ninguno"),
+                 dict(cpe_tipo="factura", cpe_doc="20615446566", cpe_nombre="X SAC")]
+        for datos in malos:
+            with self.subTest(datos), self.assertRaises(cobros.CobroError):
+                self.orden(**datos)
+        self.assertEqual(self.db.query(OrdenPago).count(), 0)
+
+    def test_factura_toma_los_datos_de_nuestra_api(self):
+        dato = {"estado": "ok", "razon_social": "PERU SISTEMAS PRO E.I.R.L.", "direccion": "JR. X 1 - IQUITOS"}
+        with mock.patch.object(ruc_club, "consultar", return_value=dato):
+            o = self.orden(cpe_tipo="factura", cpe_doc=RUC, cpe_nombre="OTRO NOMBRE")
+        self.assertEqual((o.cpe_nombre, o.cpe_direccion), (dato["razon_social"], dato["direccion"]))
+        with mock.patch.object(ruc_club, "consultar", return_value={"estado": "no_figura"}), \
+                self.assertRaises(cobros.CobroError):
+            self.orden(cpe_tipo="factura", cpe_doc=RUC, cpe_nombre="OTRO NOMBRE")
+
+    def test_guarda_el_precio_aunque_cambie(self):
+        o = self.orden()
+        self.db.get(PlanPagook, "ok").precio = Decimal("6.00")
+        self.db.commit()
+        self.pago()
+        o = self.evaluar(o)
+        self.assertEqual((o.estado, o.precio), ("pagada", Decimal("5.00")))
+
+    def test_corregir_datos_mantiene_la_orden_y_cambiar_de_plan_crea_otra(self):
+        a = self.orden(titular="Rossa Quispe")
+        b = self.orden(titular="Rosa Quispe Mamani")
+        self.assertEqual((a.id, b.titular), (b.id, "Rosa Quispe Mamani"))
+        c = self.orden(plan="sabio")
+        self.db.refresh(a)
+        self.assertNotEqual(a.id, c.id)
+        self.assertEqual((a.estado, c.estado), ("cancelada", "esperando"))
+
+    def test_si_ya_pago_no_se_cancela_al_cambiar_de_plan(self):
+        a = self.orden()
+        self.pago()
+        self.assertEqual(self.orden(plan="sabio", ahora=self.ahora + timedelta(minutes=3)).id, a.id)
+        self.db.refresh(a)
+        self.assertEqual(a.estado, "pagada")
+
+    def test_tope_de_ordenes(self):
+        for i in range(cobros.MAX_ORDENES_DIA):
+            self.orden(plan=("ok", "sabio")[i % 2])
+        with self.assertRaises(cobros.CobroError):
+            self.orden(plan="flash")
+
+    def test_cuentas_que_no_pagan(self):
+        o = self.orden()
+        p = self.pago(titular="Sin Coincidencia")
+        cuenta_empresa.dar_cortesia(self.cliente)
+        self.db.commit()
+        with self.assertRaises(cobros.CobroError):
+            self.orden()
+        with self.assertRaises(cobros.CobroError):          # ni a mano: le pondría fecha de fin
+            cobros.confirmar_admin(self.db, o.id, p.id, self.ahora)
+        self.db.refresh(p)
+        self.db.refresh(self.cliente)
+        self.assertEqual((p.reclamo_producto, self.cliente.estado_cuenta, self.cliente.plan_hasta),
+                         (None, "cortesia", None))
+
+
+class TestWeb(CobrosBase):
+    def test_exige_sesion(self):
+        c = self.web()
+        self.assertEqual(c.get("/pagar").headers["location"], "/panel/login?siguiente=/pagar")
+        self.assertEqual(c.post("/api/v1/pagar/orden", json={}).status_code, 401)
+
+    def test_cortesia_sin_pagina_de_pago_ni_avisos(self):
+        cuenta_empresa.dar_cortesia(self.cliente)
+        self.db.commit()
+        c = self.web(self.cliente)
+        r = c.get("/pagar")
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/panel"))
+        inicio = c.get("/panel").text
+        self.assertNotIn("/pagar", inicio)
+        self.assertNotIn("Tu plan", inicio)
+        r = c.post("/api/v1/pagar/orden", json={"plan": "ok", "titular": "Rosa Quispe", **BOLETA})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(self.web(self.empresa).get("/pagar").status_code, 303)     # activada a mano
+
+    def test_de_punta_a_punta(self):
+        c = self.web(self.cliente)
+        self.assertIn('href="/pagar"', c.get("/panel").text)
+        pagina = c.get("/pagar").text
+        for texto in ("Plan Flash · 7 días · S/ 2", "Plan OK · 30 días · S/ 5", "Plan Sabio · 365 días · S/ 50"):
+            self.assertIn(texto, pagina)
+        r = c.post("/api/v1/pagar/orden", json={"plan": "ok", "titular": "Rosa Quispe Mamani", **BOLETA})
+        self.assertEqual(r.status_code, 200, r.text)
+        codigo = r.json()["codigo"]
+        self.assertRegex(codigo, r"^PK-\d{4,6}$")
+        pagina = c.get(f"/pagar/{codigo}").text
+        for texto in ("S/ 5.00", "900 111 222", "900 111 333", "Esperando tu pago…", codigo, "every 5s"):
+            self.assertIn(texto, pagina)
+        self.assertEqual(c.get(f"/pagar/{codigo}/estado?visto=esperando-0-0-0-0").status_code, 204)
+
+        self.pago(recibido_en=datetime.now(timezone.utc).replace(tzinfo=None))
+        r = c.get(f"/pagar/{codigo}/estado?visto=esperando-0-0-0-0")
+        self.assertIn("Tu pago fue validado.", r.text)
+        self.assertRegex(r.text, r"Tu plan OK está activo hasta el \d\d/\d\d/\d{4}\.")
+        self.assertIn("every 5s", r.text)                    # sigue hasta que salga la boleta
+        cpe.ciclo(self.db)
+        r = c.get(f"/pagar/{codigo}/estado")
+        self.assertIn("B001-00000001", r.text)
+        self.assertNotIn("every 5s", r.text)
+        with mock.patch.object(facturalo, "pdf", return_value=b"%PDF-1.4"):
+            r = c.get(f"/pagar/{codigo}/comprobante.pdf")
+        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "application/pdf"))
+        self.assertIn("B001-00000001", c.get("/panel/comprobantes").text)
+        self.assertIn("Renovar", c.get("/panel").text)
+
+    def test_vencida_puede_entrar_y_pagar(self):
+        self.cliente.prueba_fin = self.ahora - timedelta(days=1)
+        self.db.commit()
+        c = self.web(self.cliente)
+        self.assertIn("Tu prueba terminó.", c.get("/panel").text)
+        self.assertEqual(c.get("/pagar").status_code, 200)
+        r = c.post("/api/v1/pagar/orden", json={"plan": "flash", "titular": "Rosa Quispe", "cpe_tipo": "ninguno"})
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def test_a_los_10_minutos_ofrece_opciones(self):
+        o = self.orden(ahora=datetime.now(timezone.utc) - timedelta(minutes=11))
+        c = self.web(self.cliente)
+        pagina = c.get(f"/pagar/{o.codigo}").text
+        for texto in ("No encontramos tu pago todavía.", "código de seguridad de Yape", "Ya pagué, revisen mi pago",
+                      "Volver a intentar"):
+            self.assertIn(texto, pagina)
+        self.assertEqual(c.post(f"/api/v1/pagar/orden/{o.codigo}/revision", json={}).json()["estado"], "por_confirmar")
+        self.assertIn("por confirmar", c.get(f"/pagar/{o.codigo}").text)
+
+    def test_sin_sesion_solo_el_estado_sin_datos_personales(self):
+        o = self.orden()
+        otra = self._otra()
+        for c in (self.web(), self.web(otra)):
+            pagina = c.get(f"/pagar/{o.codigo}").text
+            self.assertIn("Esperando tu pago…", pagina)
+            for dato in ("Rosa", "Quispe", "45678912", "Bodega", "Ya pagué"):
+                self.assertNotIn(dato, pagina)
+        c = self.web(otra)
+        self.assertEqual(c.post(f"/api/v1/pagar/orden/{o.codigo}/cancelar", json={}).status_code, 404)
+        self.assertEqual(c.get(f"/pagar/{o.codigo}/comprobante.pdf").status_code, 404)
+        self.assertEqual(c.get("/pagar/PK-0000").status_code, 404)
+
+    def test_solo_el_dueno(self):
+        self.db.query(Membresia).filter_by(empresa_id=self.cliente.id).update({"rol": "cajero"})
+        self.db.commit()
+        c = self.web(self.cliente)
+        self.assertIn("Solo el dueño", c.get("/pagar").text)
+        self.assertNotIn('href="/pagar"', c.get("/panel").text)
+        self.assertEqual(c.post("/api/v1/pagar/orden", json={"plan": "ok"}).status_code, 403)
+
+    def test_recuerda_los_datos_de_la_ultima_compra(self):
+        o = self.orden()
+        self.pago()
+        self.evaluar(o)
+        pagina = self.web(self.cliente).get("/pagar").text
+        self.assertIn('value="45678912"', pagina)
+        self.assertEqual(pagina.count('value="Rosa Quispe Mamani"'), 2)
+
+    def test_sin_numeros_de_cobro_no_se_crean_ordenes(self):
+        with mock.patch.dict(os.environ, {"PAGOOK_COBRO_YAPE": "", "PAGOOK_COBRO_PLIN": ""}):
+            c = self.web(self.cliente)
+            self.assertIn("todavía no está disponible", c.get("/pagar").text)
+            r = c.post("/api/v1/pagar/orden", json={"plan": "ok", "titular": "Rosa Quispe", **BOLETA})
+            self.assertEqual(r.status_code, 409)
+
+    def test_ruc(self):
+        c = self.web(self.cliente)
+        self.assertEqual(c.get("/api/v1/pagar/ruc/20615446566").status_code, 400)
+        self.assertEqual(c.get(f"/api/v1/pagar/ruc/{RUC}").json(), {"estado": "no_disponible"})
+        self.assertEqual(self.web().get(f"/api/v1/pagar/ruc/{RUC}").status_code, 401)
+
+    def test_heartbeat_dice_el_estado_sin_precio(self):
+        cuenta_empresa.sumar_plan(self.cliente, "ok", 30, self.ahora)
+        d = self._equipo(self.cliente)
+        cuenta = TestClient(app).post("/api/v1/device/heartbeat", headers={"X-Device-Token": d.token},
+                                      json=LATIDO).json()["cuenta"]
+        self.assertIn("Tu plan está activo hasta el", cuenta["texto"])
+        self.assertNotIn("S/", str(cuenta))
+
+
+class TestAdmin(CobrosBase):
+    def test_exige_superadmin(self):
+        self.assertEqual(self.web().get("/admin/cobros").status_code, 401)
+        self.assertEqual(self.web(self.cliente).get("/api/v1/admin/cobros").status_code, 401)
+        self.assertEqual(self.web(self.cliente).post("/api/v1/admin/cobros/PK-1000/confirmar", json={}).status_code, 401)
+
+    def test_es_este_pago(self):
+        o = self.orden()
+        p = self.pago(titular="", metodo="plin")
+        self.pago(monto="2.00")
+        self.evaluar(o)
+        c = self.web(admin=True)
+        self.assertEqual(c.get("/admin/cobros").status_code, 200)
+        datos = c.get("/api/v1/admin/cobros").json()
+        self.assertEqual([x["pago_id"] for x in datos["ordenes"][0]["candidatos"]], [p.id])
+        r = c.post(f"/api/v1/admin/cobros/{o.codigo}/confirmar", json={"pago_id": p.id})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.db.expire_all()
+        self.assertEqual((o.estado, o.validada_por, o.cpe_estado), ("pagada", "admin", "pendiente"))
+        self.assertEqual(c.post(f"/api/v1/admin/cobros/{o.codigo}/confirmar", json={"pago_id": p.id}).status_code, 409)
+        datos = c.get("/api/v1/admin/cobros").json()
+        self.assertEqual((datos["total"], datos["ordenes"][0]["estado_texto"]), ("5.00", "Comprobante pendiente"))
+        self.assertEqual(datos["por_plan"], [{"plan": "OK", "ventas": 1, "total": "5.00"}])
+        self.assertEqual(len(datos["por_dia"]), 1)
+
+    def test_no_acepta_otro_monto(self):
+        o, p = self.orden(), self.pago(monto="4.00")
+        cobros.pedir_revision(self.db, o.id, self.ahora)
+        r = self.web(admin=True).post(f"/api/v1/admin/cobros/{o.codigo}/confirmar", json={"pago_id": p.id})
+        self.assertEqual(r.status_code, 409)
+
+    def test_rechazar_con_motivo(self):
+        o = self.orden()
+        cobros.pedir_revision(self.db, o.id, self.ahora)
+        c = self.web(admin=True)
+        url = f"/api/v1/admin/cobros/{o.codigo}/rechazar"
+        self.assertEqual(c.post(url, json={"motivo": ""}).status_code, 409)
+        self.assertEqual(c.post(url, json={"motivo": "No llegó ningún Yape."}).status_code, 200)
+        self.assertIn("No llegó ningún Yape.", self.web(self.cliente).get(f"/pagar/{o.codigo}").text)
+        self.assertNotIn("No llegó ningún Yape.", self.web().get(f"/pagar/{o.codigo}").text)
+
+    def test_eliminar_la_empresa_deja_la_compra_sin_datos_personales(self):
+        o = self.orden()
+        self.pago()
+        self.evaluar(o)
+        self.assertEqual(len(eliminacion.datos_exportables(self.db, self.cliente)["compras_de_planes"]), 1)
+        eliminacion.eliminar_empresa(self.db, self.cliente, "autoservicio")
+        self.db.commit()
+        self.db.expire_all()
+        # La boleta debida todavía necesita esos datos; se borran apenas sale.
+        self.assertEqual((o.empresa_id, o.titular, o.cpe_doc), (None, None, "45678912"))
+        cpe.ciclo(self.db, self.ahora + timedelta(minutes=3))
+        self.db.expire_all()
+        self.assertEqual((o.cpe_doc, o.cpe_nombre, o.cpe_direccion), (None, None, None))
+        self.assertEqual((o.precio, o.cpe_numero), (Decimal("5.00"), "B001-00000001"))
+        self.assertIn("(eliminada)", self.web(admin=True).get("/admin/cobros").text)
+
+
+if __name__ == "__main__":
+    unittest.main()

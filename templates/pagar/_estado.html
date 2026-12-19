@@ -1,0 +1,98 @@
+{% macro como_pagar() %}
+<div class="tarjeta">
+  <p class="mute">Paga exactamente</p>
+  <p class="monto-grande">S/ {{ '%.2f' | format(orden.precio) }}</p>
+  {% for m in cobro.medios %}
+  <div class="medio">
+    <div><b>{{ m.nombre }}</b><br><span class="numero">{{ m.numero_texto }}</span></div>
+    <button type="button" class="btn sec" onclick="copiar(this, '{{ m.numero }}')">Copiar</button>
+  </div>
+  {% if m.qr %}<div class="qr"><img src="{{ m.qr }}" alt="QR de {{ m.nombre }}" width="220"></div>{% endif %}
+  {% endfor %}
+  {% if cobro.titular %}<p class="mute">A nombre de {{ cobro.titular }}.</p>{% endif %}
+  <p class="mute">Si tu aplicación permite un mensaje, escribe <b>{{ orden.codigo }}</b>.</p>
+</div>
+{% endmacro %}
+{% macro caja_codigo(etiqueta) %}
+{% if quedan_codigos %}
+<label for="codigoYape">{{ etiqueta }}</label>
+<div class="fila corta">
+  <input id="codigoYape" inputmode="numeric" maxlength="3" autocomplete="off">
+  <button type="button" class="btn" onclick="accion('codigo', {codigo: $('codigoYape').value})">Enviar</button>
+</div>
+{% endif %}
+{% endmacro %}
+<div id="estado" aria-live="polite"{% if abierta or cpe_espera %} hx-get="/pagar/{{ orden.codigo }}/estado?visto={{ clave }}" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
+{% if pagada %}
+  <div class="aviso listo">
+    {% if propia %}<b>✅ Tu pago fue validado.</b> Tu plan {{ orden.plan_nombre }} está activo hasta el {{ orden.plan_hasta | fecha_lima }}.
+    {% else %}<b>✅ Esta orden ya está pagada.</b>{% endif %}
+  </div>
+  {% if propia %}
+  <div class="tarjeta">
+    {% if cpe_listo %}
+    <p>Tu {{ orden.cpe_tipo }} {{ orden.cpe_numero }} está lista.</p>
+    <a class="btn ancho" href="/pagar/{{ orden.codigo }}/comprobante.pdf" target="_blank" rel="noopener">Ver mi {{ orden.cpe_tipo }} (PDF)</a>
+    {% elif cpe_espera %}
+    <p>Estamos generando tu {{ orden.cpe_tipo }}. También la encontrarás en «Mis comprobantes».</p>
+    {% endif %}
+    <a class="btn sec ancho" href="/panel/comprobantes">Mis comprobantes</a>
+    <a class="btn sec ancho" href="/panel">Ir a mi panel</a>
+  </div>
+  {% endif %}
+
+{% elif por_confirmar %}
+  <div class="aviso duda">
+    <b>Tu pago está por confirmar.</b>
+    {% if orden.revision_pedida_en %}Lo estamos revisando. Esta página se actualiza sola; también puedes volver más tarde.
+    {% else %}Todavía no podemos reconocerlo con seguridad y lo estamos revisando. Si aún no pagas, hazlo con los datos de abajo.{% endif %}
+  </div>
+  {% if propia %}
+  <div class="tarjeta">
+    {{ caja_codigo("¿Pagaste con Yape? Escribe el código de seguridad de tu constancia (3 números)") }}
+    {% if not orden.revision_pedida_en %}
+    <button type="button" class="btn sec ancho" onclick="accion('revision')">Ya pagué, revisen mi pago</button>
+    {% endif %}
+    <button type="button" class="btn sec ancho" onclick="confirm('¿Seguro que no pagaste esta orden?') &amp;&amp; accion('cancelar')">No pagué, cancelar esta orden</button>
+    <p class="resultado error" id="errorAccion" role="alert"></p>
+  </div>
+  {% endif %}
+  {% if not orden.revision_pedida_en %}{{ como_pagar() }}{% endif %}
+
+{% elif abierta %}
+  {% if sin_encontrar %}
+  <div class="aviso duda"><b>⚠️ No encontramos tu pago todavía.</b>{% if propia %} Si ya pagaste, elige una opción:{% endif %}</div>
+  {% if propia %}
+  <div class="tarjeta">
+    {{ caja_codigo("Ingresar código de seguridad de Yape (3 números de tu constancia)") }}
+    <button type="button" class="btn ancho" onclick="accion('revision')">Ya pagué, revisen mi pago</button>
+    <button type="button" class="btn sec ancho" onclick="accion('reintentar')">Volver a intentar</button>
+    <p class="resultado error" id="errorAccion" role="alert"></p>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="aviso prueba"><span class="girando" aria-hidden="true"></span> <b>Esperando tu pago…</b> Deja esta página abierta: se actualiza sola.</div>
+  {% endif %}
+  {{ como_pagar() }}
+  {% if propia %}
+  <p class="mute centrado">Paga: {{ orden.titular }} · <a href="/pagar?cambiar=1">Cambiar plan o datos</a></p>
+  {% endif %}
+
+{% else %}
+  <div class="aviso vencida">
+    {% if orden.estado == 'vencida' %}<b>Esta orden venció.</b> Pasaron 24 horas sin recibir el pago.
+    {% elif orden.estado == 'rechazada' %}<b>No pudimos validar este pago.</b>{% if propia and orden.motivo %} {{ orden.motivo }}{% endif %}
+    {% else %}<b>Esta orden fue cancelada.</b>{% endif %}
+    No pagues con este código.
+  </div>
+  {% if propia %}
+  <div class="tarjeta">
+    {% if orden.estado == 'vencida' %}
+    <button type="button" class="btn sec ancho" onclick="accion('revision')">Ya pagué, revisen mi pago</button>
+    {% endif %}
+    <a class="btn ancho" href="/pagar">Elegir un plan</a>
+    <p class="resultado error" id="errorAccion" role="alert"></p>
+  </div>
+  {% endif %}
+{% endif %}
+</div>

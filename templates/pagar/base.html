@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="same-origin">
+  <title>{% block titulo %}Tu plan{% endblock %} · PagoOK</title>
+  <link rel="stylesheet" href="/static/panel/panel.css">
+  <link rel="stylesheet" href="/static/pagar/pagar.css">
+  {% block cabeza %}{% endblock %}
+</head>
+<body>
+<header class="cabecera">
+  <a class="logo" href="/panel" style="color:inherit;text-decoration:none">pago<span class="ok">OK</span></a>
+</header>
+<main class="cont angosto">{% block contenido %}{% endblock %}</main>
+<script>
+const $ = id => document.getElementById(id);
+async function pedir(url, cuerpo) {
+  let r, datos = {};
+  try {
+    r = await fetch(url, { method: cuerpo === undefined ? "GET" : "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+    datos = await r.json();
+  } catch (e) { if (!r) return { ok: false, datos, error: "Sin conexión. Revisa tu internet e inténtalo de nuevo." }; }
+  if (r.status === 401) location.href = "/panel/login?siguiente=" + encodeURIComponent(location.pathname);
+  return { ok: r.ok, datos, error: typeof datos.detail === "string" ? datos.detail : "Ocurrió un error. Inténtalo de nuevo." };
+}
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

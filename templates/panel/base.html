@@ -35,8 +35,11 @@
   </div>
   {% elif yo.cuenta.estado in ('vencida', 'suspendida') %}
   <div class="aviso vencida">
-    {% if yo.cuenta.estado == 'vencida' %}Tu periodo de prueba terminó.{% else %}La cuenta está suspendida.{% endif %}
-    El panel está en <b>solo lectura</b>. Tus pagos se siguen guardando; escríbenos para activar tu cuenta.
+    {% if yo.cuenta.estado == 'vencida' %}{{ yo.cuenta.texto.split('.')[0] }}.{% else %}La cuenta está suspendida.{% endif %}
+    El panel está en <b>solo lectura</b>. Tus pagos se siguen guardando;
+    {% if yo.cuenta.estado == 'vencida' and yo.usa_planes %}<a href="/pagar">elige un plan</a> para seguir.
+    {% elif yo.cuenta.estado == 'vencida' %}el dueño de la cuenta puede elegir un plan.
+    {% else %}escríbenos para revisar tu cuenta.{% endif %}
   </div>
   {% endif %}
   {% block contenido %}{% endblock %}
@@ -56,7 +59,7 @@ async function api(url, opciones) {
 function esc(s) { return s == null ? "" : String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function errorDe(r) {
   const d = r.datos && r.datos.detail;
-  if (r.status === 402) return "Tu cuenta está en solo lectura (prueba vencida).";
+  if (r.status === 402) return "Tu cuenta está en solo lectura (tu prueba o tu plan terminó).";
   if (r.status === 403) return "No tienes permiso para esta acción.";
   if (r.status === 503) return "El envío de códigos por WhatsApp no está disponible. Avísanos.";
   return typeof d === "string" ? d : "Ocurrió un error. Inténtalo de nuevo.";

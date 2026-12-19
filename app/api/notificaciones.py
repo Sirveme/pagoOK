@@ -203,6 +203,7 @@ async def inbound(
                 titular=titular_parseado,
                 titular_corto=parsed.get("titular_corto") or "",
                 codigo_operacion=parsed.get("codigo_operacion"),
+                codigo_seguridad=parsed.get("codigo_seguridad"),
                 banco=parsed.get("banco"),
                 tipo=parsed.get("tipo", "ingreso"),
                 posible_interno=posible_interno,
@@ -239,6 +240,16 @@ async def inbound(
         dispositivo.ultimo_pago_capturado = recibido_servidor
 
     db.commit()
+
+    # 6b) zWeb-23: ¿es el pago de un plan de PagoOK? Antes de avisar a otros
+    #     sistemas, para que quede reclamado. Nunca afecta a la captura.
+    if pago is not None:
+        try:
+            from app.services.cobros import al_llegar_pago
+            al_llegar_pago(db, pago)
+        except Exception as exc:
+            db.rollback()
+            logger.error(f"Planes: no se pudo revisar el pago {pago_creado} ({type(exc).__name__})")
 
     # 7) Enviar Web Push a receptores suscritos (best-effort, post-commit).
     #    Un pago de prueba NUNCA notifica (ni push ni, más abajo, webhook/evento).

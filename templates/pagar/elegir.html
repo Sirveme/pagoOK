@@ -1,0 +1,146 @@
+{% extends "pagar/base.html" %}
+{% block titulo %}Elige tu plan{% endblock %}
+{% block contenido %}
+<form id="formulario" novalidate>
+<section id="paso1">
+  <p class="paso">Paso 1 de 3</p>
+  <h1>Elige tu plan</h1>
+  <p class="sub">
+    {%- if cuenta.activa_hasta %}{{ cuenta.texto }} Los días nuevos se suman.
+    {%- elif cuenta.estado == 'prueba' %}Te quedan {{ cuenta.dias_restantes }} día(s) de prueba. Los días del plan se suman.
+    {%- else %}Tus días empiezan a contar cuando validamos tu pago.{% endif -%}
+  </p>
+  <div class="planes" role="radiogroup" aria-label="Planes">
+    {% for p in planes %}
+    <label class="plan">
+      <input type="radio" name="plan" value="{{ p.codigo }}" data-exige="{{ 1 if p.exige_comprobante else 0 }}"
+             data-texto="Plan {{ p.nombre }} · {{ p.dias }} días · {{ p.precio | soles }}"
+             {% if p.codigo == plan_previo %}checked{% endif %}>
+      <span class="plan-nombre">Plan {{ p.nombre }}</span>
+      <span class="plan-dias">{{ p.dias }} días</span>
+      <span class="plan-precio">{{ p.precio | soles }}</span>
+    </label>
+    {% endfor %}
+  </div>
+  <button type="button" class="btn ancho" id="aPaso2">Continuar</button>
+</section>
+
+<section id="paso2" class="oculto">
+  <p class="paso">Paso 2 de 3 · <span class="elegido"></span></p>
+  <h1 id="tituloCpe">¿Boleta o factura?</h1>
+  <div class="opciones" role="radiogroup" aria-labelledby="tituloCpe">
+    <label><input type="radio" name="cpe_tipo" value="boleta" {% if previo.tipo != 'factura' %}checked{% endif %}><span>Boleta con DNI</span></label>
+    <label><input type="radio" name="cpe_tipo" value="factura" {% if previo.tipo == 'factura' %}checked{% endif %}><span>Factura</span></label>
+    <label id="opcionNinguno"><input type="radio" name="cpe_tipo" value="ninguno"><span>No, gracias</span></label>
+  </div>
+  <div id="datosBoleta">
+    <label for="dni">DNI</label>
+    <input id="dni" inputmode="numeric" maxlength="8" autocomplete="off" value="{{ previo.doc if previo.tipo != 'factura' else '' }}">
+    <label for="nombres">Nombres y apellidos completos</label>
+    <input id="nombres" autocomplete="name" maxlength="200" value="{{ previo.nombre if previo.tipo != 'factura' else '' }}">
+  </div>
+  <div id="datosFactura">
+    <label for="ruc">RUC</label>
+    <input id="ruc" inputmode="numeric" maxlength="11" autocomplete="off" value="{{ previo.doc if previo.tipo == 'factura' else '' }}">
+    <p class="mute" id="msgRuc" aria-live="polite"></p>
+    <label for="razon">Razón social</label>
+    <input id="razon" maxlength="200" autocomplete="organization" value="{{ previo.nombre if previo.tipo == 'factura' else '' }}">
+    <label for="direccion">Dirección</label>
+    <input id="direccion" maxlength="200" autocomplete="street-address" value="{{ previo.direccion if previo.tipo == 'factura' else '' }}">
+  </div>
+  <p class="resultado error" id="error2" role="alert"></p>
+  <button type="button" class="btn ancho" id="aPaso3">Continuar</button>
+  <button type="button" class="btn sec ancho" data-volver="paso1">Volver</button>
+</section>
+
+<section id="paso3" class="oculto">
+  <p class="paso">Paso 3 de 3 · <span class="elegido"></span></p>
+  <h1>¿Con qué Yape o Plin vas a pagar?</h1>
+  <label for="titular">Nombre del titular del Yape o Plin con que vas a pagar</label>
+  <input id="titular" maxlength="120" autocomplete="off" value="{{ previo.titular }}" placeholder="Ej.: Rosa Quispe Mamani">
+  <p class="mute" style="margin-top:6px">Con ese nombre reconocemos tu pago: escríbelo como aparece en la aplicación. En el siguiente paso verás el número.</p>
+  <p class="resultado error" id="error3" role="alert"></p>
+  <button type="submit" class="btn ancho" id="btnPagar">Ver cómo pagar</button>
+  <button type="button" class="btn sec ancho" data-volver="paso2">Volver</button>
+</section>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+const valor = n => (document.querySelector('input[name="' + n + '"]:checked') || {}).value;
+const planElegido = () => document.querySelector('input[name="plan"]:checked');
+function mostrar(paso) {
+  ["paso1", "paso2", "paso3"].forEach(p => $(p).classList.toggle("oculto", p !== paso));
+  scrollTo(0, 0);
+}
+function pintarCpe() {
+  const tipo = valor("cpe_tipo");
+  $("datosBoleta").classList.toggle("oculto", tipo !== "boleta");
+  $("datosFactura").classList.toggle("oculto", tipo !== "factura");
+  $("error2").textContent = "";
+}
+document.querySelectorAll('input[name="cpe_tipo"]').forEach(i => i.addEventListener("change", pintarCpe));
+document.querySelectorAll("[data-volver]").forEach(b => b.addEventListener("click", () => mostrar(b.dataset.volver)));
+
+$("aPaso2").addEventListener("click", () => {
+  const p = planElegido();
+  if (!p) return;
+  document.querySelectorAll(".elegido").forEach(e => e.textContent = p.dataset.texto);
+  const exige = p.dataset.exige === "1";
+  $("opcionNinguno").classList.toggle("oculto", exige);
+  $("tituloCpe").textContent = exige ? "¿Boleta o factura?" : "¿Quieres boleta o factura?";
+  if (exige && valor("cpe_tipo") === "ninguno") document.querySelector('input[name="cpe_tipo"][value="boleta"]').checked = true;
+  pintarCpe(); mostrar("paso2");
+});
+
+let rucVisto = $("ruc").value;
+$("ruc").addEventListener("input", async () => {
+  const ruc = $("ruc").value.replace(/\D/g, "");
+  if (ruc.length !== 11) { rucVisto = ""; $("msgRuc").textContent = ""; return; }
+  if (ruc === rucVisto) return;
+  rucVisto = ruc;
+  $("msgRuc").textContent = "Buscando la razón social…";
+  $("razon").value = $("direccion").value = "";
+  const r = await pedir("/api/v1/pagar/ruc/" + ruc);
+  if ($("ruc").value.replace(/\D/g, "") !== ruc) return;
+  if (!r.ok) { $("msgRuc").textContent = r.error; return; }
+  if (r.datos.estado === "ok") {
+    $("razon").value = r.datos.razon_social;
+    $("direccion").value = r.datos.direccion;
+    const raro = r.datos.situacion && r.datos.situacion.toUpperCase() !== "ACTIVO";
+    $("msgRuc").textContent = raro ? "Este RUC figura como " + r.datos.situacion + " en SUNAT." : "";
+  } else {
+    $("msgRuc").textContent = r.datos.estado === "no_figura" ? "Ese RUC no figura en el padrón de SUNAT. Revísalo."
+      : "No pudimos buscar el RUC ahora. Escribe la razón social y la dirección.";
+  }
+});
+
+function datosCpe() {
+  const tipo = valor("cpe_tipo");
+  if (tipo === "boleta") return { cpe_tipo: tipo, cpe_doc: $("dni").value.trim(), cpe_nombre: $("nombres").value };
+  if (tipo === "factura") return { cpe_tipo: tipo, cpe_doc: $("ruc").value.trim(), cpe_nombre: $("razon").value, cpe_direccion: $("direccion").value };
+  return { cpe_tipo: "ninguno" };
+}
+$("aPaso3").addEventListener("click", () => {
+  const d = datosCpe();
+  let error = "";
+  if (d.cpe_tipo === "boleta" && !/^[0-9]{8}$/.test(d.cpe_doc)) error = "El DNI tiene 8 números. Revísalo.";
+  else if (d.cpe_tipo === "boleta" && d.cpe_nombre.trim().split(/\s+/).length < 2) error = "Escribe los nombres y apellidos completos.";
+  else if (d.cpe_tipo === "factura" && !/^[0-9]{11}$/.test(d.cpe_doc)) error = "El RUC tiene 11 números. Revísalo.";
+  else if (d.cpe_tipo === "factura" && d.cpe_nombre.trim().length < 3) error = "Escribe la razón social.";
+  $("error2").textContent = error;
+  if (!error) mostrar("paso3");
+});
+$("formulario").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  if ($("paso3").classList.contains("oculto")) return;       // Enter en un paso anterior
+  $("error3").textContent = "";
+  $("btnPagar").disabled = true;
+  const r = await pedir("/api/v1/pagar/orden", Object.assign({ plan: planElegido().value, titular: $("titular").value }, datosCpe()));
+  if (r.ok) { location.href = r.datos.redirigir; return; }
+  $("error3").textContent = r.error;
+  $("btnPagar").disabled = false;
+});
+pintarCpe();
+</script>
+{% endblock %}

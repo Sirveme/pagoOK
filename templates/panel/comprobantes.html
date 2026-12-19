@@ -1,0 +1,19 @@
+{% extends "panel/base.html" %}
+{% block titulo %}Mis comprobantes{% endblock %}
+{% block contenido %}
+<h1>Mis comprobantes</h1>
+<p class="sub">Los planes de PagoOK que pagaste, con su boleta o factura.</p>
+<div class="tarjeta">
+  {% for c in compras %}
+  <div class="fila" style="align-items:center;padding:10px 0;border-bottom:1px solid var(--borde)">
+    <div><b>Plan {{ c.plan }}</b> · {{ c.dias }} días · <span class="monto">{{ c.monto }}</span><br>
+      <span class="mute">{{ c.fecha }} · Orden {{ c.codigo }}</span></div>
+    <div>
+      {% if c.listo %}<a class="btn sec" style="margin:0;text-decoration:none" href="/pagar/{{ c.codigo }}/comprobante.pdf" target="_blank" rel="noopener">{{ c.tipo | capitalize }} {{ c.numero }}</a>
+      {% elif c.tipo == 'ninguno' %}<span class="mute">Sin comprobante</span>
+      {% else %}<span class="mute">{{ c.tipo | capitalize }} en camino</span>{% endif %}
+    </div>
+  </div>
+  {% else %}<p class="mute">Todavía no tienes compras.</p>{% endfor %}
+</div>
+{% endblock %}

@@ -128,6 +128,10 @@ class Empresa(Base):
     prueba_inicio = Column(DateTime(timezone=True), default=lambda: _ahora_utc())
     prueba_fin = Column(DateTime(timezone=True), default=lambda: _ahora_utc() + timedelta(days=7))
     prueba_ampliada = Column(Boolean, nullable=False, default=False)
+    # Plan pagado (sql/planes_pagook_2026-12.sql). plan_hasta NULL en una cuenta
+    # "activa" = activada a mano, sin vencimiento.
+    plan_codigo = Column(String(20))
+    plan_hasta = Column(DateTime(timezone=True))
     creada_en = Column(DateTime, server_default=func.now())
     actualizada_en = Column(DateTime, server_default=func.now())
 

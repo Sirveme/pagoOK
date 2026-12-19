@@ -265,10 +265,16 @@ def parse_yape(package: str, titulo: str, texto: str) -> dict | None:
     if monto is None:
         return None
 
+    # Código de seguridad (3 dígitos): el pagador ve el mismo número en su
+    # constancia. Sirve para reconocer el pago de un plan (app/services/cobros.py).
+    m = re.search(r"c[oó]d(?:igo)?\.?\s+de\s+seguridad\s*(?:es)?\s*:?\s*(\d{3})\b", texto, re.IGNORECASE)
+    codigo_seguridad = m.group(1) if m else None
+
     titular = _limpiar_titular(titular)
 
     return {
         "metodo": "yape",
+        "codigo_seguridad": codigo_seguridad,
         "monto": monto,
         "moneda": moneda,
         "titular": titular,

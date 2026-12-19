@@ -265,6 +265,7 @@ def _yo(ctx: SesionCtx, db: Session) -> dict:
         "rol_etiqueta": ETIQUETA_ROL.get(ctx.rol, ctx.rol),
         "permisos": sorted(p for p in PERMISOS if ctx.puede(p)),
         "cuenta": cuenta_empresa.info_cuenta(db, ctx.empresa),
+        "usa_planes": ctx.puede("administrar") and cuenta_empresa.usa_planes(ctx.empresa),
         "solo_lectura": ctx.bloqueada,
         "varias_empresas": len(_empresas_de(db, ctx.usuario.id)) > 1,
     }

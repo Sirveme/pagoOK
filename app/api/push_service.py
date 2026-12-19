@@ -68,6 +68,7 @@ def enviar_push_a_empresa(
                     "sub": f"mailto:{vapid_email}",
                 },
                 ttl=60,
+                timeout=5,   # corre dentro de la captura: un servicio caído no puede frenar el servidor
             )
             sus.ultimo_envio_en = datetime.utcnow()
             sus.envios_exitosos = (sus.envios_exitosos or 0) + 1

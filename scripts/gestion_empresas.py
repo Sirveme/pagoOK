@@ -47,7 +47,7 @@ from app.services.secretos import normalizar_celular  # noqa: E402
 
 SLUGS_RESERVADOS = {
     "admin", "api", "static", "panel", "unirse", "demo", "docs", "health", "login", "logout",
-    "testers", "videos", "qr", "caja", "flujo-caja", "recibir", "privacidad", "eliminar-cuenta",
+    "testers", "videos", "qr", "caja", "flujo-caja", "recibir", "privacidad", "eliminar-cuenta", "pagar",
 }
 TIPO_ID_POR_PAIS = {"PE": "RUC", "MX": "RFC", "CO": "NIT", "CL": "RUT", "EC": "RUC",
                     "BO": "NIT", "AR": "CUIT", "VE": "RIF", "ES": "NIF"}

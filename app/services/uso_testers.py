@@ -170,6 +170,8 @@ def texto_cuenta(e: Empresa, ahora: Optional[datetime] = None) -> str:
         if dias == 0:
             return "Vencida"
         return f"Prueba · {dias} día{'s' if dias != 1 else ''}" if dias is not None else "Prueba"
+    if estado == cuenta_empresa.ACTIVA and e.plan_hasta is not None:
+        return f"Plan hasta {cuenta_empresa.fecha_lima(e.plan_hasta)}"
     return {"activa": "Activa", "vencida": "Vencida", "suspendida": "Suspendida"}.get(estado, estado)
 
 

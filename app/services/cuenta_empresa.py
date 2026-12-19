@@ -6,13 +6,19 @@ suspendida.
 - perusistemas es SIEMPRE 'activa'.
 - Con la cuenta vencida (o suspendida) la captura SIGUE funcionando y los
   pagos se guardan: aquí solo se decide qué queda en solo lectura.
-- No hay cobros: el paso a 'activa' lo hace Duilio con scripts/gestion_empresas.py.
+- Planes pagados (zWeb-23): `plan_hasta` es el vencimiento del plan y también es
+  perezoso. El pago lo valida app/services/cobros.py, que llama a sumar_plan().
+  Una cuenta 'activa' con plan_hasta vacío la activó Duilio a mano
+  (scripts/gestion_empresas.py) y no vence.
+- Los textos de textos_cuenta() también los muestra la app Android: NUNCA
+  llevan precio ni enlace de pago (política de Google Play).
 """
 from __future__ import annotations
 
 import math
 import os
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -36,6 +42,7 @@ DIAS_PRUEBA = 7
 DIAS_AMPLIACION = 15
 DIAS_AVISO_AMPLIAR = 2
 SLUG_PRINCIPAL = "perusistemas"
+TZ_LIMA = ZoneInfo("America/Lima")
 
 
 class CuentaError(Exception):
@@ -80,6 +87,7 @@ def iniciar_prueba(empresa, ahora: datetime | None = None, dias: int = DIAS_PRUE
     empresa.prueba_inicio = ahora
     empresa.prueba_fin = ahora + timedelta(days=dias)
     empresa.prueba_ampliada = False
+    empresa.plan_hasta = None
 
 
 def refrescar_estado(db: Session | None, empresa, ahora: datetime | None = None) -> str:
@@ -94,7 +102,9 @@ def refrescar_estado(db: Session | None, empresa, ahora: datetime | None = None)
         return ACTIVA
     estado = empresa.estado_cuenta or PRUEBA
     fin = _aware(empresa.prueba_fin)
-    if estado == PRUEBA and fin is not None and fin < ahora:
+    hasta = _aware(empresa.plan_hasta)
+    if (estado == PRUEBA and fin is not None and fin < ahora) or (
+            estado == ACTIVA and hasta is not None and hasta < ahora):
         empresa.estado_cuenta = VENCIDA
         if db is not None:
             db.commit()
@@ -125,6 +135,7 @@ def info_cuenta(db: Session | None, empresa, ahora: datetime | None = None) -> d
         return {"estado": ACTIVA, "dias_restantes": None, "puede_ampliar": False, "cortesia": True}
     dias = dias_restantes(empresa, ahora)
     return {
+        **textos_cuenta(empresa, estado),
         "estado": estado,
         "dias_restantes": dias,
         "puede_ampliar": bool(
@@ -134,6 +145,57 @@ def info_cuenta(db: Session | None, empresa, ahora: datetime | None = None) -> d
             and dias <= DIAS_AVISO_AMPLIAR
         ),
     }
+
+
+def fecha_lima(dt: datetime) -> str:
+    return _aware(dt).astimezone(TZ_LIMA).strftime("%d/%m/%Y")
+
+
+def textos_cuenta(empresa, estado: str) -> dict:
+    """Vencimiento y texto del plan, para el panel y la app. Sin precio, sin
+    botón y sin enlace: la app de Google Play no puede ofrecer el pago.
+    Solo con plan pagado o cuenta vencida; el resto del bloque no cambia."""
+    if estado == ACTIVA and empresa.plan_hasta is not None:
+        hasta = fecha_lima(empresa.plan_hasta)
+        return {"activa_hasta": hasta, "texto": f"Tu plan está activo hasta el {hasta}."}
+    if estado == VENCIDA:
+        que = "Tu plan terminó." if empresa.plan_hasta is not None else "Tu prueba terminó."
+        return {"texto": f"{que} Tu plan se gestiona en tu cuenta de PagoOK."}
+    return {}
+
+
+def usa_planes(empresa) -> bool:
+    """False para quien nunca ve precios ni la página de pago: cortesía,
+    perusistemas, la cuenta de revisión de Google y las activadas a mano."""
+    estado = empresa.estado_cuenta or PRUEBA
+    return not (nunca_vence(empresa) or estado == CORTESIA or (estado == ACTIVA and empresa.plan_hasta is None))
+
+
+def motivo_sin_pago(empresa, estado: str | None = None) -> str | None:
+    """Por qué esta cuenta NO puede comprar un plan; None si puede."""
+    estado = estado or empresa.estado_cuenta or PRUEBA
+    if nunca_vence(empresa) or estado == CORTESIA:
+        return "Tu cuenta no necesita un plan."
+    if estado == SUSPENDIDA:
+        return "La cuenta está suspendida. Escríbenos para revisarla."
+    if estado == ACTIVA and empresa.plan_hasta is None:
+        return "Tu cuenta está activa y no tiene fecha de vencimiento."
+    if (empresa.pais_codigo or "").strip().upper() != "PE":
+        return "Por ahora los planes se pagan con Yape o Plin, solo en Perú. Escríbenos para activar tu cuenta."
+    return None
+
+
+def sumar_plan(empresa, plan_codigo: str, dias: int, ahora: datetime | None = None) -> datetime:
+    """Suma los días a lo que le quede (plan vigente o prueba gratis) y deja la
+    cuenta activa. Vence al terminar ese día en Lima. No hace commit."""
+    ahora = ahora or _ahora()
+    fin = _aware(empresa.prueba_fin if (empresa.estado_cuenta or PRUEBA) == PRUEBA else empresa.plan_hasta)
+    base = fin if fin is not None and fin > ahora else ahora
+    dia = (base + timedelta(days=dias)).astimezone(TZ_LIMA)
+    empresa.plan_hasta = dia.replace(hour=23, minute=59, second=59, microsecond=0).astimezone(timezone.utc)
+    empresa.plan_codigo = plan_codigo
+    empresa.estado_cuenta = ACTIVA
+    return empresa.plan_hasta
 
 
 def ampliar_prueba(db: Session, empresa, ahora: datetime | None = None) -> dict:
@@ -152,8 +214,10 @@ def ampliar_prueba(db: Session, empresa, ahora: datetime | None = None) -> dict:
 
 
 def activar(empresa) -> None:
+    """Activación a mano: sin vencimiento."""
     empresa.estado_cuenta = ACTIVA
     empresa.prueba_fin = None
+    empresa.plan_hasta = None
 
 
 def dar_cortesia(empresa) -> None:
@@ -161,6 +225,7 @@ def dar_cortesia(empresa) -> None:
     if nunca_vence(empresa):
         raise CuentaError("Esta cuenta siempre está activa; no necesita cortesía.")
     empresa.estado_cuenta = CORTESIA
+    empresa.plan_hasta = None
     empresa.prueba_fin = None
 
 

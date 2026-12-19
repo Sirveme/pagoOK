@@ -398,7 +398,8 @@ class TestEliminacion(Base_):
         for tabla in ("empresa", "dispositivos", "ingresos", "egresos", "equipo", "credenciales_api"):
             self.assertIn(f"{tabla}.csv", nombres)
         datos = json.loads(z.read("datos.json"))
-        self.assertEqual(set(datos), {"empresa", "dispositivos", "ingresos", "egresos", "equipo", "credenciales_api"})
+        self.assertEqual(set(datos), {"empresa", "dispositivos", "ingresos", "egresos", "equipo", "credenciales_api",
+                                      "compras_de_planes"})
         self.assertEqual(len(datos["ingresos"]), 1)
         self.assertEqual(len(datos["egresos"]), 1)
         self.assertEqual(datos["credenciales_api"][0]["nombre"], "Sis A")

@@ -229,9 +229,10 @@ def reclamar_pago(
             PagoDetectado.tipo == "ingreso",
             PagoDetectado.es_prueba == False,
             PagoDetectado.reclamado_por.is_(None),
+            PagoDetectado.reclamo_producto.is_(None),
             ~_usado_por_otro(cuenta.id),
         )
-        .values(reclamado_por=cuenta.id, reclamado_en=func.now())
+        .values(reclamado_por=cuenta.id, reclamado_en=func.now(), reclamo_producto=cuenta.nombre)
     )
 
     if res.rowcount == 1:

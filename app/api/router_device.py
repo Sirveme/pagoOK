@@ -22,7 +22,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.admin.db import get_db
@@ -599,13 +599,16 @@ def _obtener_dispositivos(db: Session) -> dict:
     Orden: empresa y, dentro de cada una, último heartbeat (más reciente primero).
     """
     ahora = _ahora_utc()
-    filas = (
-        db.query(Dispositivo, Empresa, DeviceEstadoActual)
-        .join(Empresa, Empresa.id == Dispositivo.empresa_id)
+    # Una sola consulta trae las empresas (con o sin equipos) y sus equipos no
+    # archivados: cada viaje a la base cuesta más que lo que tarda la consulta.
+    todas = (
+        db.query(Empresa, Dispositivo, DeviceEstadoActual)
+        .outerjoin(Dispositivo, and_(Dispositivo.empresa_id == Empresa.id, Dispositivo.activo == True))  # noqa: E712
         .outerjoin(DeviceEstadoActual, DeviceEstadoActual.dispositivo_id == Dispositivo.id)
-        .filter(Dispositivo.activo == True)  # noqa: E712  (los archivados no aparecen)
         .all()
     )
+    empresas = {e.id: e for e, _, _ in todas}
+    filas = [(d, e, dea) for e, d, dea in todas if d is not None]
 
     dispositivos = []
     resumen = {"total": 0, "verde": 0, "amarillo": 0, "rojo": 0, "inactivos": 0}
@@ -665,7 +668,7 @@ def _obtener_dispositivos(db: Session) -> dict:
     empresas_sin_equipos = [
         {"empresa_id": e.id, "empresa": e.nombre_comercial or e.razon_social, "slug": e.slug,
          "equipos_inactivos": inactivos_por_empresa.get(e.id, 0)}
-        for e in db.query(Empresa).all() if not activos_por_empresa.get(e.id)
+        for e in empresas.values() if not activos_por_empresa.get(e.id)
     ]
     empresas_sin_equipos.sort(key=lambda e: (e["empresa"] or "").casefold())
     return {
@@ -899,8 +902,13 @@ def admin_dispositivos_html(
     # Sesión de superadmin por cookie firmada (el token ya NO viaja en la URL).
     if not superadmin.sesion_valida(request):
         return HTMLResponse(_html_login(), status_code=401)
+    t0 = time.perf_counter()
     datos = _obtener_dispositivos(db)
-    return HTMLResponse(_html_dashboard(datos))
+    t1 = time.perf_counter()
+    html = _html_dashboard(datos)
+    # Se ve en el navegador (F12 → Red → Tiempos): cuánto es del servidor y cuánto de la conexión.
+    tiempos = f'datos;desc="Base de datos";dur={(t1 - t0) * 1000:.1f}, pagina;dur={(time.perf_counter() - t1) * 1000:.1f}'
+    return HTMLResponse(html, headers={"Server-Timing": tiempos})
 
 
 # =============================================================

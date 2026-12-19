@@ -32,6 +32,7 @@ from app.admin.models import (
     CodigoInvitacion, ConfigImpresion, CuentaBancaria, Empresa, Local, MetodoPago, Persona,
     PushSuscripcion, SesionAdmin, VendedorLocal,
 )
+from app.api.models_cobro import ABIERTAS, CANCELADA, OrdenPago
 from app.api.models_consulta_ia import ConsultaIA
 from app.api.models_cuenta import CuentaApi
 from app.api.models_device import DeviceEstadoActual, DeviceEstadoHistorico
@@ -199,6 +200,12 @@ def datos_exportables(db: Session, empresa: Empresa) -> dict[str, list[dict]]:
         "credenciales_api": [{
             "nombre": c.nombre, "creada_en": _fmt(c.creada_en), "activa": bool(c.activa),
         } for c in db.query(CuentaApi).filter(CuentaApi.empresa_id == e.id).order_by(CuentaApi.id)],
+        "compras_de_planes": [{
+            "orden": o.codigo, "plan": o.plan_nombre, "dias": o.dias, "monto": _fmt(o.precio), "estado": o.estado,
+            "creada_en": _fmt(o.creada_en), "pagada_en": _fmt(o.pagada_en), "titular_del_pago": o.titular,
+            "comprobante_tipo": o.cpe_tipo, "comprobante_numero": o.cpe_numero, "documento": o.cpe_doc,
+            "nombre": o.cpe_nombre, "direccion": o.cpe_direccion,
+        } for o in db.query(OrdenPago).filter(OrdenPago.empresa_id == e.id).order_by(OrdenPago.id)],
     }
 
 
@@ -265,6 +272,18 @@ def eliminar_empresa(db: Session, empresa: Empresa, canal: str,
     # Los pedidos de bancos se conservan (son estadística), sin el vínculo a la empresa.
     db.query(SolicitudBanco).filter(SolicitudBanco.empresa_id == eid).update(
         {SolicitudBanco.empresa_id: None, SolicitudBanco.dispositivo_id: None}, synchronize_session=False)
+    # Compras de planes: se conservan monto, fecha y número del comprobante ya
+    # emitido (obligación tributaria), sin empresa ni datos de la persona. Si la
+    # boleta o factura de una compra pagada aún no sale, su DNI o RUC y nombre se
+    # borran apenas se emite (comprobantes_planes.py).
+    ordenes = db.query(OrdenPago).filter(OrdenPago.empresa_id == eid)
+    ordenes.filter(OrdenPago.estado.in_(ABIERTAS)).update({OrdenPago.estado: CANCELADA}, synchronize_session=False)
+    ordenes.filter(OrdenPago.cpe_estado.notin_(("pendiente", "emitiendo"))).update(
+        {OrdenPago.cpe_doc: None, OrdenPago.cpe_nombre: None, OrdenPago.cpe_direccion: None},
+        synchronize_session=False)
+    c["orden_pago_anonimizada"] = ordenes.update(
+        {OrdenPago.empresa_id: None, OrdenPago.usuario_id: None, OrdenPago.titular: None,
+         OrdenPago.codigo_seguridad: None, OrdenPago.motivo: None}, synchronize_session=False)
     # 2) Pagos y su uso, cola de webhooks
     c["pago_uso"] = _borrar(db.query(PagoUso).filter(PagoUso.empresa_id == eid))
     c["entrega_evento"] = _borrar(db.query(EntregaEvento).filter(EntregaEvento.suscripcion_id.in_(susc_ids))) if susc_ids else 0

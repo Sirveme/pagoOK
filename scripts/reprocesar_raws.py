@@ -108,6 +108,7 @@ def reprocesar(db, ids: list[int], aplicar: bool, cuenta_reclamo_id: int | None 
                 tipo_incierto=bool(parsed.get("tipo_incierto", False)),
                 recibido_en=raw.timestamp_servidor,
                 reclamado_por=cuenta.id,
+                reclamo_producto=cuenta.nombre,
                 reclamado_en=datetime.now(timezone.utc).replace(tzinfo=None),
             )
             db.add(pago)

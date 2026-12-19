@@ -1,0 +1,23 @@
+{% extends "pagar/base.html" %}
+{% block titulo %}Orden {{ orden.codigo }}{% endblock %}
+{% block cabeza %}<script src="https://unpkg.com/htmx.org@2.0.3" defer></script>{% endblock %}
+{% block contenido %}
+<p class="paso">Orden {{ orden.codigo }}</p>
+<h1>Plan {{ orden.plan_nombre }} · {{ orden.dias }} días · {{ orden.precio | soles }}</h1>
+{% include "pagar/_estado.html" %}
+{% endblock %}
+{% block scripts %}
+<script>
+const BASE = "/api/v1/pagar/orden/{{ orden.codigo }}/";
+async function accion(nombre, cuerpo) {
+  const r = await pedir(BASE + nombre, cuerpo || {});
+  if (!r.ok) { $("errorAccion").textContent = r.error; return; }
+  await htmx.ajax("GET", "/pagar/{{ orden.codigo }}/estado", { target: "#estado", swap: "outerHTML" });
+  if (nombre === "codigo" && r.datos.estado !== "pagada" && $("errorAccion"))
+    $("errorAccion").textContent = "Todavía no encontramos un Yape con ese código. Seguimos buscando.";
+}
+async function copiar(boton, texto) {
+  try { await navigator.clipboard.writeText(texto); boton.textContent = "Copiado"; } catch (e) { boton.textContent = texto; }
+}
+</script>
+{% endblock %}

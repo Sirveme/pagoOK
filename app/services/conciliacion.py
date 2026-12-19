@@ -31,7 +31,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -222,7 +222,11 @@ def consultar_pago(
     } if todos else {}
 
     def disponible(p: PagoDetectado) -> bool:
-        return p.id not in usos and (p.reclamado_por is None or p.reclamado_por == cuenta_id)
+        if p.id in usos:
+            return False
+        if p.reclamado_por is None:
+            return p.reclamo_producto is None
+        return p.reclamado_por == cuenta_id
 
     cercania = lambda p: abs((p.recibido_en - declarada).total_seconds()) if p.recibido_en else 1e12  # noqa: E731
     ya_usados = [
@@ -315,6 +319,19 @@ def _uso_dict(u: PagoUso) -> dict:
     }
 
 
+def reclamar_fila(db: Session, pago_id: int, empresa_id: int, producto: str, orden: str) -> bool:
+    """Reclamo atómico de un pago LIBRE, sin cuenta_api (panel y planes de
+    PagoOK). Todo está en una sola fila de pago_detectado: si dos productos lo
+    intentan a la vez, PostgreSQL hace esperar al segundo y su condición ya no
+    se cumple. No hace commit: lo hace quien llama, junto con su registro."""
+    return db.query(PagoDetectado).filter(
+        PagoDetectado.id == pago_id, PagoDetectado.empresa_id == empresa_id,
+        PagoDetectado.reclamado_por.is_(None), PagoDetectado.reclamo_producto.is_(None),
+    ).update({PagoDetectado.reclamo_producto: producto[:150], PagoDetectado.reclamo_orden: orden[:150],
+              PagoDetectado.reclamado_en: datetime.now(timezone.utc).replace(tzinfo=None)},
+             synchronize_session=False) == 1
+
+
 def marcar_usado(db: Session, *, cuenta, pago_id: int, referencia_externa: str,
                  sistema: str | None = None) -> dict:
     """Registra que `cuenta` usó el pago para `referencia_externa`.
@@ -350,9 +367,12 @@ def marcar_usado(db: Session, *, cuenta, pago_id: int, referencia_externa: str,
     res = db.query(PagoDetectado).filter(
         PagoDetectado.id == pago_id,
         PagoDetectado.empresa_id == cuenta.empresa_id,
-        or_(PagoDetectado.reclamado_por.is_(None), PagoDetectado.reclamado_por == cuenta.id),
+        or_(PagoDetectado.reclamado_por == cuenta.id,
+            and_(PagoDetectado.reclamado_por.is_(None), PagoDetectado.reclamo_producto.is_(None))),
     ).update(
         {PagoDetectado.reclamado_por: cuenta.id,
+         PagoDetectado.reclamo_producto: ((sistema or "").strip() or cuenta.nombre)[:150],
+         PagoDetectado.reclamo_orden: referencia_externa[:150],
          PagoDetectado.reclamado_en: datetime.now(timezone.utc).replace(tzinfo=None)},
         synchronize_session=False,
     )
@@ -404,13 +424,14 @@ def marcar_usado_panel(db: Session, *, empresa_id: int, usuario_nombre: str, pag
             f"Pago ya usado por {u.sistema_que_uso} (referencia {u.referencia_externa})", _uso_dict(u),
         )
 
-    if pago.reclamado_por is not None:
+    sistema = f"Panel PagoOK ({usuario_nombre})"[:150]
+    if not reclamar_fila(db, pago_id, empresa_id, sistema, referencia_externa):
         return _existente()
     uso = PagoUso(
         pago_id=pago_id,
         empresa_id=empresa_id,
         cuenta_api_id=None,
-        sistema_que_uso=f"Panel PagoOK ({usuario_nombre})"[:150],
+        sistema_que_uso=sistema,
         referencia_externa=referencia_externa,
     )
     db.add(uso)

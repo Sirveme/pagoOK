@@ -439,7 +439,9 @@ class TestCuenta(Base_):
             "estado": "verde", "ultimo_ping_guardian_ok": 0, "ultimo_pago_bancario": 0,
             "pings_fallidos_consecutivos": 0, "veces_zombie_total": 0, "manufacturer": "m",
             "modelo": "x", "android_version": "14", "app_version": "1.5.2"})
-        self.assertEqual(r.json()["cuenta"], {"estado": "vencida", "dias_restantes": 0, "puede_ampliar": False})
+        self.assertEqual(r.json()["cuenta"], {
+            "estado": "vencida", "dias_restantes": 0, "puede_ampliar": False,
+            "texto": "Tu prueba terminó. Tu plan se gestiona en tu cuenta de PagoOK."})
         self.db.expire_all()
         self.assertEqual(self.db.get(Empresa, self.a.id).estado_cuenta, "vencida")
         self.assertEqual(self.cliente().post("/api/v1/cuenta/ampliar-prueba",

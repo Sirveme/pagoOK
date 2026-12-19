@@ -104,6 +104,14 @@ class PagoDetectado(Base):
     # Independiente de `consumido` (que lo usa la PWA Caja interna).
     reclamado_por = Column(Integer, ForeignKey("cuenta_api.id", ondelete="SET NULL"))
     reclamado_en = Column(DateTime)
+    # zWeb-23: marca ÚNICA de reclamo, la ponen TODOS los caminos (API: Club,
+    # alerta.pe, Facturalo…; panel; planes de PagoOK). Producto + orden. Con
+    # valor = el pago ya tiene dueño y nadie más lo puede usar.
+    reclamo_producto = Column(String(150))
+    reclamo_orden = Column(String(150))
+    # 3 dígitos del aviso de Yape ("El cód. de seguridad es: 135"). No todos los
+    # avisos de Yape lo traen.
+    codigo_seguridad = Column(String(3))
     # --- Detección de cuentas propias (aditivo) ---
     # Sugerencia calculada AL RECIBIR: el titular parece una cuenta del dueño.
     # NUNCA cambia el `tipo` por sí solo; requiere confirmación manual del usuario.

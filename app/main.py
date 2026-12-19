@@ -27,6 +27,8 @@ from app.api.router_uso_testers import router as router_uso_testers
 from app.api.router_avisos_admin import router as router_avisos_admin
 from app.api.router_interpretar import router as router_interpretar
 from app.api.router_panel import router as router_panel
+from app.api.router_pagar import router as router_pagar
+from app.api.router_cobros_admin import router as router_cobros_admin
 from app.api.router_privacidad import router as router_privacidad
 from app.api.router_terminos import router as router_terminos
 from app.api.router_correo import router as router_correo
@@ -65,6 +67,12 @@ async def lifespan(app: FastAPI):
         iniciar_alertas_background()
     except Exception as exc:
         logger.warning(f"No se pudo iniciar las alertas de dispositivos: {exc}")
+    # Planes: busca los pagos de las órdenes y emite sus comprobantes (zWeb-23).
+    try:
+        from app.services.cobros import iniciar_cobros_background
+        iniciar_cobros_background()
+    except Exception as exc:
+        logger.warning(f"No se pudo iniciar el hilo de cobros: {exc}")
     yield
     logger.info("pagoOK apagando")
 
@@ -158,6 +166,9 @@ app.include_router(router_avisos_admin)
 # zWeb-22: /api/v1/app/interpretar (preguntas con IA) y /admin/consultas-ia.
 app.include_router(router_interpretar)
 app.include_router(router_panel)
+# zWeb-23: /pagar, /panel/comprobantes y /admin/cobros, también antes de /{slug}.
+app.include_router(router_pagar)
+app.include_router(router_cobros_admin)
 # /privacidad, /privacidad.txt, /eliminar-cuenta, /panel/eliminar, /admin/eliminaciones
 # (también ANTES del comodín /{slug}).
 app.include_router(router_privacidad)

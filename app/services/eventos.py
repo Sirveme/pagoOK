@@ -409,6 +409,7 @@ def _tomar_lote(db: Session, ahora: datetime, limite: int) -> list[int]:
             or_(
                 Empresa.estado_cuenta.in_(("vencida", "suspendida")),
                 and_(Empresa.estado_cuenta == "prueba", Empresa.prueba_fin < ahora),
+                and_(Empresa.estado_cuenta == "activa", Empresa.plan_hasta < ahora),
             ),
         )
     )
