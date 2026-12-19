@@ -96,7 +96,7 @@ la app que lo use:**
 
 Política: versión **2026-12-v4**, en la línea "Versión" de
 `docs/legal/privacidad.md` (de ahí la lee `/api/v1/privacidad/version`). Publicarla
-junto con la app **1.9.9**, para que el aviso de consentimiento llegue con la función.
+junto con la app **1.9.11** (9114), para que el aviso de consentimiento llegue con la función.
 
 **Si se comparte.** Los pagos **confirmados** se envían a la cuenta de la empresa
 y a los sistemas que el propio usuario conecta por API/webhook (p. ej.
