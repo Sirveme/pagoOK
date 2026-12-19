@@ -94,10 +94,9 @@ la app que lo use:**
   envía audio por internet, revisar este punto antes de publicar.
 - El permiso `RECORD_AUDIO` necesita el aviso previo en la app, al tocar el botón.
 
-Política: el texto ya está publicado con el número **2026-11-v3**. El día que la
-app **1.9.9** salga en Play, cambiar a **2026-12-v4** la línea "Versión" de
-`docs/legal/privacidad.md` (de ahí la lee `/api/v1/privacidad/version`), para que
-el aviso de consentimiento llegue junto con la función.
+Política: versión **2026-12-v4**, en la línea "Versión" de
+`docs/legal/privacidad.md` (de ahí la lee `/api/v1/privacidad/version`). Publicarla
+junto con la app **1.9.9**, para que el aviso de consentimiento llegue con la función.
 
 **Si se comparte.** Los pagos **confirmados** se envían a la cuenta de la empresa
 y a los sistemas que el propio usuario conecta por API/webhook (p. ej.

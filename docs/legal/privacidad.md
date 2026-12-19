@@ -1,6 +1,6 @@
 # Política de Privacidad de PagoOK
 
-*Última actualización: 18 de diciembre de 2026 · Versión 2026-11-v3*
+*Última actualización: 18 de diciembre de 2026 · Versión 2026-12-v4*
 
 PagoOK lee únicamente las notificaciones de las apps de bancos y billeteras compatibles con PagoOK (Yape, BCP, Interbank, BBVA, Scotiabank, Banco de la Nación, Pichincha, BanBif y Tunki), para confirmar los pagos que recibe tu negocio. Esta política explica qué datos tratamos, para qué y cómo puedes descargarlos o eliminarlos.
 
