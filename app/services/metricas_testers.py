@@ -223,6 +223,7 @@ def calcular(db: Session, ahora: Optional[datetime] = None) -> dict:
         incidentes = None if z is None else z + al
         dispositivos.append({
             "dispositivo_id": d.id,
+            "nombre": d.nombre_visible(a),
             "empresa": e.nombre_comercial or e.razon_social,
             "empresa_slug": e.slug,
             "rubro": rubros.get(e.id),
@@ -310,7 +311,7 @@ def _agrupar(dispositivos: list[dict], clave: str) -> list[dict]:
 # ---------------------------------------------------------------- CSV
 
 COLUMNAS_CSV = [
-    ("empresa", "Empresa"), ("rubro", "Rubro"), ("dispositivo_id", "Dispositivo"), ("marca", "Marca"),
+    ("empresa", "Empresa"), ("rubro", "Rubro"), ("dispositivo_id", "Dispositivo"), ("nombre", "Nombre"), ("marca", "Marca"),
     ("modelo", "Modelo"), ("android", "Android"), ("ram_total_mb", "RAM (MB)"),
     ("app_version", "Versión app"),
     ("semaforo_version", "Estado versión"), ("pagos_total", "Pagos total"), ("pagos_7d", "Pagos 7 días"),

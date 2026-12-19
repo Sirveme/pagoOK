@@ -42,7 +42,7 @@ def calcular(db: Session, ahora: Optional[datetime] = None) -> dict:
         "enviado_lima": fmt_lima(a.enviado_en),
         "empresa": e.nombre_comercial or e.razon_social,
         "dispositivo_id": d.id,
-        "dispositivo": d.nombre,
+        "dispositivo": d.nombre_visible(),
         "causa": a.causa,
         "causa_texto": alerta.CAUSAS.get(a.causa, a.causa),
         "desde_lima": fmt_lima(a.desde),
@@ -121,7 +121,7 @@ document.getElementById("tabla").innerHTML =
 const r = datos.reglas;
 document.getElementById("notas").innerHTML = [
   "Se avisa al dueño cuando un celular activo lleva "+r.umbral_min+" min o más sin escuchar (sin reportar, lector de notificaciones desconectado o sin permiso de notificaciones). Un aviso por incidente y como máximo uno cada "+r.tope_horas+" h por celular.",
-  "No se avisa a celulares desactivados o inactivos (más de 7 días), a la cuenta de revisión de Google, a números de CELULARES_PRUEBA ni a quien apagó los avisos en su panel. Plantilla: variable "+r.variable+".",
+  "No se avisa a celulares desactivados o sin uso (más de 7 días), a la cuenta de revisión de Google, a números de CELULARES_PRUEBA ni a empresas sin aceptación registrada en su panel (columna «Avisos WA» de Estado). Solo se avisa de incidentes posteriores a la aceptación y de menos de 24 h. Plantilla: variable "+r.variable+".",
 ].map(t => '<p class="nota">'+esc(t)+'</p>').join("");
 </script>
 </body></html>""".replace("__NAV__", _NAV)

@@ -18,7 +18,9 @@ API del panel (cookie de sesión; permisos por rol en el backend):
   GET    /api/v1/panel/dispositivos              administrar
   POST   /api/v1/panel/dispositivos/codigo       administrar
   POST   /api/v1/panel/dispositivos/{id}/desactivar  administrar (zWeb-21)
-  POST   /api/v1/panel/avisos  {whatsapp}         administrar (zWeb-21)
+  POST   /api/v1/panel/dispositivos/{id}/nombre  {nombre}  administrar (zWeb-23)
+  POST   /api/v1/panel/dispositivos/{id}/reemplazado  administrar (zWeb-23)
+  POST   /api/v1/panel/avisos  {whatsapp}         administrar (zWeb-21; aceptación zWeb-23)
   POST   /api/v1/panel/invitaciones              administrar
   GET    /api/v1/panel/equipo                    administrar
   DELETE /api/v1/panel/equipo/{usuario_id}       administrar
@@ -57,13 +59,14 @@ from app.api.models_multiempresa import (
     ROLES, CodigoVinculacion, Invitacion, Membresia, Usuario,
 )
 from app.api.models_webhook import Dispositivo, PagoDetectado
-from app.services import cuenta_empresa
+from app.services import celulares, cuenta_empresa
 from app.services.conciliacion import (
     PagoNoEncontrado, PagoYaUsado, consultar_pago, marcar_usado_panel, serializar_pago,
 )
 from app.services.eventos import TZ_LIMA, a_iso_lima, monto_texto
-from app.services import revision
+from app.services import alerta_dispositivos, revision
 from app.services.otp import OtpDemasiados, OtpNoDisponible, emitir_otp, obtener_enviador, verificar_otp
+from app.services.whatsapp import limpiar_variable
 from app.services.secretos import (
     generar_codigo_vinculacion, generar_token, hash_codigo, hash_token,
     normalizar_celular, normalizar_codigo_vinculacion,
@@ -395,16 +398,18 @@ def reporte_csv(
 # ---- Dispositivos y vinculación (dueño) ----
 
 ETIQUETA_ESTADO = {"verde": "Verde", "amarillo": "Amarillo", "rojo": "Rojo",
-                   "inactivo": "Inactivo", "desactivado": "Desactivado"}
+                   "inactivo": "Sin uso", "desactivado": "Desactivado", "reemplazado": "Reemplazado"}
+MAX_NOMBRE_CELULAR = 30
 # Desde aquí (= umbral amarillo del admin) el texto dice "Sin reportar desde…".
 UMBRAL_TEXTO_SIN_REPORTE_MIN = 20
 
 
 def _fila_dispositivo(d: Dispositivo, e: DeviceEstadoActual | None, no_reconocidos: int,
-                      ahora: datetime) -> dict:
+                      ahora: datetime, nuevo: Dispositivo | None = None) -> dict:
     """Estado con la hora del ÚLTIMO REPORTE y los mismos umbrales que
     /admin/dispositivos/estado (verde < 20 min, amarillo 20-45, rojo > 45,
-    inactivo > 7 días), más un texto claro ("Sin reportar desde ayer 15:36")."""
+    sin uso > 7 días), más un texto claro ("Sin reportar desde ayer 15:36").
+    `nuevo`: el registro que parece ser este mismo teléfono vinculado otra vez."""
     from app.api.router_device import _estado_unico, _minutos_desde
     from app.services.alerta_dispositivos import diagnosticar, hora_relativa
 
@@ -416,10 +421,12 @@ def _fila_dispositivo(d: Dispositivo, e: DeviceEstadoActual | None, no_reconocid
     estado, motivo = _estado_unico(_minutos_desde(uh), e.estado if e else None,
                                    e.listener_conectado if e else None, no_reconocidos,
                                    e.permiso_notificaciones if e else None)
-    if not d.activo:
+    if not d.activo and d.reemplazado_por is not None:
+        estado, motivo = "reemplazado", "Este teléfono se volvió a vincular con otro registro"
+    elif not d.activo:
         estado, motivo = "desactivado", "Desactivado: ya no envía pagos"
     elif diag.inactivo:
-        estado, motivo = "inactivo", "Más de 7 días sin reportar"
+        estado, motivo = "inactivo", "Más de 7 días sin reportar. Si ya no lo usas, desactívalo."
 
     if uh is None:
         texto = "Nunca reportó"
@@ -432,7 +439,10 @@ def _fila_dispositivo(d: Dispositivo, e: DeviceEstadoActual | None, no_reconocid
     else:
         texto = f"Último reporte: {hora_relativa(uh, ahora)}"
     return {
-        "id": d.id, "nombre": d.nombre, "activo": bool(d.activo),
+        "id": d.id, "nombre": d.nombre_visible(e), "alias": d.alias, "equipo": d.nombre,
+        "activo": bool(d.activo),
+        "reemplazo": {"id": nuevo.id, "nombre": nuevo.nombre_visible(),
+                      "vinculado": hora_relativa(nuevo.creado_en, ahora)} if nuevo is not None else None,
         "estado": estado, "estado_texto": ETIQUETA_ESTADO.get(estado, estado),
         "motivo": motivo, "texto": texto,
         "ultimo_heartbeat": a_iso_lima(uh) if uh else None,
@@ -452,11 +462,74 @@ def panel_dispositivos(ctx: SesionCtx = Depends(requiere("administrar")), db: Se
     )
     no_rec = _conteo_no_reconocido(db, [d.id for d, _ in filas if d.activo])
     ahora = _ahora()
+    nuevos = celulares.sugerir_reemplazos(filas, ahora)
     return {
         "empresa": ctx.empresa.nombre_comercial or ctx.empresa.razon_social,
-        "avisos_whatsapp": getattr(ctx.empresa, "avisar_desconexion", True) is not False,
-        "dispositivos": [_fila_dispositivo(d, e, no_rec.get(d.id, 0), ahora) for d, e in filas],
+        **_avisos_wa(ctx.empresa),
+        "dispositivos": [_fila_dispositivo(d, e, no_rec.get(d.id, 0), ahora, nuevos.get(d.id)) for d, e in filas],
     }
+
+
+def _avisos_wa(empresa: Empresa) -> dict:
+    activos = alerta_dispositivos.avisos_aceptados(empresa)
+    return {"avisos_whatsapp": activos,
+            "avisos_numero": empresa.avisos_wa_numero if activos else None,
+            "avisos_desde": a_iso_lima(empresa.avisos_wa_aceptado_en) if activos else None}
+
+
+def _celular_de_la_empresa(db: Session, ctx: SesionCtx, dispositivo_id: int) -> Dispositivo:
+    d = (db.query(Dispositivo)
+         .filter(Dispositivo.id == dispositivo_id, Dispositivo.empresa_id == ctx.empresa.id).first())
+    if d is None:
+        raise HTTPException(404, "Celular no encontrado")
+    return d
+
+
+@router.post("/api/v1/panel/dispositivos/{dispositivo_id}/nombre")
+def panel_nombrar_dispositivo(
+    dispositivo_id: int,
+    payload: dict = Body(...),
+    ctx: SesionCtx = Depends(requiere("administrar")),
+    db: Session = Depends(get_db),
+):
+    """Nombre que el dueño le pone al celular (ej. "Caja 1"). Vacío o null lo borra."""
+    exigir_cuenta_activa(ctx)
+    valor = payload.get("nombre")
+    if valor is not None and not isinstance(valor, str):
+        raise HTTPException(400, "El nombre debe ser un texto")
+    nombre = limpiar_variable(valor) if (valor or "").strip() else None
+    if nombre and len(nombre) > MAX_NOMBRE_CELULAR:
+        raise HTTPException(400, f"El nombre puede tener hasta {MAX_NOMBRE_CELULAR} caracteres")
+    d = _celular_de_la_empresa(db, ctx, dispositivo_id)
+    d.alias = nombre
+    db.commit()
+    return {"ok": True, "id": d.id, "alias": d.alias,
+            "nombre": d.nombre_visible(db.get(DeviceEstadoActual, d.id))}
+
+
+@router.post("/api/v1/panel/dispositivos/{dispositivo_id}/reemplazado")
+def panel_marcar_reemplazado(
+    dispositivo_id: int,
+    ctx: SesionCtx = Depends(requiere("administrar")),
+    db: Session = Depends(get_db),
+):
+    """El dueño confirma la sugerencia: este registro es el mismo teléfono que
+    otro más nuevo. Como desactivar, permitido aun con la cuenta vencida."""
+    d = _celular_de_la_empresa(db, ctx, dispositivo_id)
+    filas = (
+        db.query(Dispositivo, DeviceEstadoActual)
+        .outerjoin(DeviceEstadoActual, DeviceEstadoActual.dispositivo_id == Dispositivo.id)
+        .filter(Dispositivo.empresa_id == ctx.empresa.id, Dispositivo.activo == True)  # noqa: E712
+        .all()
+    )
+    nuevo = celulares.sugerir_reemplazos(filas, _ahora()).get(d.id)
+    if nuevo is None:
+        raise HTTPException(409, "Este celular ya no figura como repetido. Actualiza la página.")
+    celulares.marcar_reemplazado(d, nuevo)
+    db.commit()
+    logger.info(f"Dispositivo {d.id} reemplazado por {nuevo.id} desde el panel (empresa {ctx.empresa.id}, "
+                f"usuario {ctx.usuario.id})")
+    return {"ok": True, "id": d.id, "reemplazado_por": nuevo.id}
 
 
 @router.post("/api/v1/panel/dispositivos/{dispositivo_id}/desactivar")
@@ -468,10 +541,7 @@ def panel_desactivar_dispositivo(
     """Desactiva un celular de la empresa: su token deja de servir y no envía
     más pagos. Permitido aun con la cuenta vencida (es una medida de
     seguridad). Para volver, se vincula de nuevo con el flujo normal."""
-    d = (db.query(Dispositivo)
-         .filter(Dispositivo.id == dispositivo_id, Dispositivo.empresa_id == ctx.empresa.id).first())
-    if d is None:
-        raise HTTPException(404, "Celular no encontrado")
+    d = _celular_de_la_empresa(db, ctx, dispositivo_id)
     if d.activo:
         d.activo = False
         d.alerta_caida_en = None
@@ -487,13 +557,17 @@ def panel_avisos(
     ctx: SesionCtx = Depends(requiere("administrar")),
     db: Session = Depends(get_db),
 ):
-    """Interruptor «Avisarme por WhatsApp si mi celular deja de escuchar pagos».
+    """Casilla «Avisarme por WhatsApp si un celular deja de escuchar pagos» y
+    botones de la tarjeta del Inicio. true = acepta (queda la fecha y el número
+    de quien acepta, que es a donde se envía); false = baja o «Ahora no».
     Permitido aun con la cuenta vencida."""
     if not isinstance(payload.get("whatsapp"), bool):
         raise HTTPException(400, "Falta 'whatsapp' (true o false)")
-    ctx.empresa.avisar_desconexion = payload["whatsapp"]
+    alerta_dispositivos.registrar_respuesta(ctx.empresa, payload["whatsapp"], ctx.usuario.celular, "panel")
     db.commit()
-    return {"ok": True, "avisos_whatsapp": payload["whatsapp"]}
+    logger.info(f"Avisos por WhatsApp {'aceptados' if payload['whatsapp'] else 'rechazados o dados de baja'} "
+                f"(empresa {ctx.empresa.id}, usuario {ctx.usuario.id})")
+    return {"ok": True, **_avisos_wa(ctx.empresa)}
 
 
 @router.post("/api/v1/panel/dispositivos/codigo")
@@ -726,7 +800,8 @@ def pagina_inicio(request: Request, db: Session = Depends(get_db)):
     ctx = sesion_opcional(request, db)
     if ctx is None:
         return RedirectResponse("/panel/login", status_code=303)
-    return _pagina(request, "inicio.html", ctx, db)
+    tarjeta = ctx.puede("administrar") and alerta_dispositivos.mostrar_tarjeta(ctx.empresa)
+    return _pagina(request, "inicio.html", ctx, db, tarjeta_avisos=tarjeta)
 
 
 @router.get("/panel/elegir-empresa", response_class=HTMLResponse)

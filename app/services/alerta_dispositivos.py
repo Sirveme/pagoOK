@@ -16,13 +16,21 @@ Cuándo se envía (revisar):
     20 min, con el lector y el permiso bien); ahí se limpia la marca.
   - Como máximo un aviso cada TOPE_ENTRE_AVISOS (12 h) por dispositivo.
   - A cualquier hora (hay taxistas que trabajan de madrugada).
+  - Solo con la aceptación del dueño registrada en el panel (avisos_aceptados),
+    y solo de incidentes que empezaron DESPUÉS de aceptar y hace menos de
+    VENTANA_INCIDENTE (24 h). Así, al activar los avisos o cargar la plantilla
+    nunca salen avisos de caídas viejas.
 
-No se envía: a dispositivos desactivados ni inactivos (más de 7 días sin
-reportar), a la cuenta de revisión de Google Play, a dueños con número en
-CELULARES_PRUEBA, ni si el dueño apagó los avisos (empresa.avisar_desconexion).
+No se envía: a dispositivos desactivados, reemplazados ni sin uso (más de 7 días
+sin reportar), a la cuenta de revisión de Google Play, ni a números en
+CELULARES_PRUEBA. El incidente igual se ve en rojo en el panel.
+
+A quién: al número del dueño que aceptó (empresa.avisos_wa_numero), mientras
+siga siendo dueño activo de la empresa.
 
 Cómo: plantilla de utilidad aprobada en Meta, nombre en WA_PLANTILLA_DESCONEXION,
-idioma "es". {{1}} nombre del negocio, {{2}} modelo del celular, {{3}} hora
+idioma "es". {{1}} nombre del negocio, {{2}} el celular ("Caja 1 (Xiaomi)"
+o marca y modelo: Dispositivo.nombre_visible), {{3}} hora
 desde la que dejó de escuchar ("hoy 10:20", "ayer 18:05", hora de Lima).
 Mismo token y número de PagoOK que el OTP. Si falta la variable, no se envía
 nada y queda un WARNING en el log (uno por hora); si Meta rechaza el envío
@@ -62,6 +70,7 @@ UMBRAL_VERDE = timedelta(minutes=20)        # verde: reportó hace menos de esto
 DIAS_INACTIVO = 7
 TOPE_ENTRE_AVISOS = timedelta(hours=12)
 REINTENTO_TRAS_ERROR = timedelta(hours=1)
+VENTANA_INCIDENTE = timedelta(hours=24)     # nunca se avisa de algo más viejo
 VAR_PLANTILLA = "WA_PLANTILLA_DESCONEXION"
 IDIOMA = "es"
 INTERVALO_REVISION_SEG = 120      # revisa cada 2 min
@@ -125,18 +134,50 @@ def _solo_digitos(c: Optional[str]) -> str:
     return re.sub(r"\D", "", c or "")
 
 
-def _dueno(db, empresa_id: int) -> Optional[Usuario]:
-    """El dueño de la empresa (primera membresía activa de dueño): su número
-    de WhatsApp es el mismo con el que entra al panel."""
-    fila = (
+# ---------------------------------------------------------------- aceptación
+
+def avisos_aceptados(empresa: Empresa) -> bool:
+    """¿La empresa tiene una aceptación vigente de los avisos por WhatsApp?"""
+    return bool(empresa.avisar_desconexion and empresa.avisos_wa_aceptado_en and empresa.avisos_wa_numero)
+
+
+def mostrar_tarjeta(empresa: Empresa) -> bool:
+    """La pregunta del panel: solo a quien todavía no respondió ni sí ni no."""
+    return (empresa.avisos_wa_aceptado_en is None and empresa.avisos_wa_ahora_no_en is None
+            and not _excluida(empresa))
+
+
+def registrar_respuesta(empresa: Empresa, acepta: bool, numero: Optional[str],
+                        origen: str = "panel", ahora: Optional[datetime] = None) -> None:
+    """Guarda la respuesta del dueño. Repetir la misma no cambia las fechas.
+    Un «no» sin aceptación previa es el «Ahora no» de la tarjeta; con
+    aceptación vigente, es la baja. NO hace commit."""
+    ahora = _utc(ahora) or datetime.now(timezone.utc)
+    if acepta:
+        if avisos_aceptados(empresa):
+            return
+        empresa.avisar_desconexion = True
+        empresa.avisos_wa_aceptado_en = ahora
+        empresa.avisos_wa_numero = numero
+        empresa.avisos_wa_origen = origen
+        return
+    if avisos_aceptados(empresa):
+        empresa.avisos_wa_baja_en = ahora
+    elif empresa.avisos_wa_aceptado_en is None and empresa.avisos_wa_ahora_no_en is None:
+        empresa.avisos_wa_ahora_no_en = ahora
+    empresa.avisar_desconexion = False
+
+
+def _destinatario(db, empresa: Empresa) -> Optional[Usuario]:
+    """El dueño que aceptó, si sigue siendo dueño activo de la empresa."""
+    return (
         db.query(Usuario)
         .join(Membresia, Membresia.usuario_id == Usuario.id)
-        .filter(Membresia.empresa_id == empresa_id, Membresia.rol == "dueno",
-                Membresia.activo == True, Usuario.activo == True)  # noqa: E712
-        .order_by(Membresia.id)
+        .filter(Membresia.empresa_id == empresa.id, Membresia.rol == "dueno",
+                Membresia.activo == True, Usuario.activo == True,  # noqa: E712
+                Usuario.celular == empresa.avisos_wa_numero)
         .first()
     )
-    return fila
 
 
 def _excluida(empresa: Empresa) -> bool:
@@ -205,12 +246,14 @@ def revisar(db, ahora: Optional[datetime] = None, enviar=None) -> dict:
         if (d.causa is None or d.inactivo or d.desde is None or (ahora - d.desde) < UMBRAL_AVISO
                 or disp.alerta_caida_en is not None):
             continue
-        if _excluida(empresa) or getattr(empresa, "avisar_desconexion", True) is False:
+        if _excluida(empresa) or not avisos_aceptados(empresa):
+            continue
+        if d.desde <= _utc(empresa.avisos_wa_aceptado_en) or (ahora - d.desde) >= VENTANA_INCIDENTE:
             continue
         if not plantilla:
             _advertir_sin_plantilla()
             continue
-        dueno = _dueno(db, empresa.id)
+        dueno = _destinatario(db, empresa)
         if dueno is None or _solo_digitos(dueno.celular) in prueba:
             continue
         ultimo_ok = _ultimo_intento(db, disp.id, "enviado")
@@ -221,9 +264,9 @@ def revisar(db, ahora: Optional[datetime] = None, enviar=None) -> dict:
             continue
 
         negocio = empresa.nombre_comercial or empresa.razon_social or "tu negocio"
-        modelo = disp.nombre or disp.modelo or (dea.modelo if dea else None) or "tu celular"
+        celular = disp.nombre_visible(dea)
         try:
-            r = enviar(dueno.celular, plantilla, [negocio, modelo, hora_relativa(d.desde, ahora)])
+            r = enviar(dueno.celular, plantilla, [negocio, celular, hora_relativa(d.desde, ahora)])
         except Exception as exc:   # nunca tumba la vuelta
             r = {"ok": False, "error": {"message": f"{type(exc).__name__}"}}
         ok = bool(r.get("ok"))

@@ -109,7 +109,7 @@ function pintar(){
     t.innerHTML = cabecera("<th>Empresa</th><th>Equipo</th><th>App</th>") + "<th>Último pago</th><th>Último heartbeat</th></tr></thead><tbody>" +
       (datos.dispositivos.length ? datos.dispositivos.map(d =>
         "<tr><td>"+esc(d.empresa)+"<small>"+esc(d.rubro || "Sin rubro")+"</small></td>" +
-        "<td>"+esc([d.marca, d.modelo].filter(Boolean).join(" ") || ("Equipo "+d.dispositivo_id))+"<small>Android "+n(d.android)+" · RAM "+ramTxt(d.ram_total_mb)+" · #"+d.dispositivo_id+"</small></td>" +
+        "<td>"+esc(d.nombre)+"<small>Android "+n(d.android)+" · RAM "+ramTxt(d.ram_total_mb)+" · #"+d.dispositivo_id+"</small></td>" +
         "<td>"+sem(d.semaforo_version, esc(d.app_version || "—"))+"</td>" +
         "<td class='num'>"+d.pagos_7d+"<small>total "+d.pagos_total+"</small></td>" +
         "<td>"+latTxt(d.latencia_p50_s, d.latencia_p90_s, d.semaforo_latencia)+"</td>" +

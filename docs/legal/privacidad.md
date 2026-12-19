@@ -68,6 +68,8 @@ La app intenta responder sin internet. Solo si no entiende la pregunta, envía a
 
 **Bluetooth del carro (opcional).** Si activas esta función, PagoOK usa el permiso de Bluetooth para mostrarte los dispositivos vinculados y saber cuándo se conecta el carro que elegiste. El nombre y la dirección de ese dispositivo se guardan solo en tu celular y nunca se envían a nuestros servidores.
 
+**Avisos por WhatsApp (opcionales).** Si los activas en tu panel, te escribimos por WhatsApp cuando un celular de tu negocio deja de escuchar pagos. El mensaje lleva el nombre de tu negocio, el nombre o modelo del celular y la hora desde la que no escucha, y se envía a través de WhatsApp (Meta) al número con el que los aceptaste. Guardamos ese número, la fecha en que aceptaste y un registro de los avisos enviados. Están desactivados mientras no los aceptes, y puedes apagarlos cuando quieras en el panel, en Dispositivos.
+
 ## 5. Para qué usamos los datos
 
 Solo para que PagoOK funcione para tu negocio:

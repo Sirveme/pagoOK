@@ -110,6 +110,8 @@ async def dispositivo_toggle(
     if not disp:
         return Response(status_code=404)
     disp.activo = not disp.activo
+    if disp.activo:
+        disp.reemplazado_por = disp.reemplazado_en = None
     db.commit()
     return templates.TemplateResponse(
         "admin/partials/dispositivo_fila.html",

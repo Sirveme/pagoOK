@@ -627,7 +627,8 @@ def _obtener_dispositivos(db: Session) -> dict:
             "dispositivo_id": disp.id,
             "empresa_id": emp.id,
             "empresa": emp.nombre_comercial or emp.razon_social,
-            "nombre": disp.nombre,
+            "nombre": disp.nombre_visible(dea),
+            "avisos_wa": avisos_wa_admin(emp),
             "estado": estado,
             "motivo": motivo,
             "estado_reportado": dea.estado if dea else None,
@@ -672,6 +673,15 @@ def _obtener_dispositivos(db: Session) -> dict:
         "umbrales": {"amarillo_min": UMBRAL_AMARILLO_MIN, "rojo_min": UMBRAL_ROJO_MIN,
                      "inactivo_dias": DIAS_INACTIVO},
     }
+
+
+def avisos_wa_admin(emp: Empresa) -> dict:
+    """Columna «Avisos WA»: aceptación (o baja) de los avisos por WhatsApp."""
+    from app.services.alerta_dispositivos import avisos_aceptados
+    return {"activos": avisos_aceptados(emp),
+            "aceptado_lima": incidentes.fmt_lima(emp.avisos_wa_aceptado_en),
+            "baja_lima": incidentes.fmt_lima(emp.avisos_wa_baja_en),
+            "ahora_no_lima": incidentes.fmt_lima(emp.avisos_wa_ahora_no_en)}
 
 
 def _a_utc(dt: Optional[datetime]) -> Optional[datetime]:
@@ -979,7 +989,7 @@ __CSS_BASE__
   <div class="tabla-scroll"><table>
     <thead><tr>
       <th>Empresa</th><th>Equipo</th><th>Android</th><th>App</th>
-      <th>Estado</th><th>Último heartbeat</th><th>Último pago</th><th>Sin interpretar</th><th>Zombies</th><th>Alarmas</th><th></th>
+      <th>Estado</th><th>Último heartbeat</th><th>Último pago</th><th>Sin interpretar</th><th>Zombies</th><th>Alarmas</th><th>Avisos WA</th><th></th>
     </tr></thead>
     <tbody id="tbody"></tbody>
   </table></div>
@@ -1017,8 +1027,13 @@ function sinInterpretar(n) {
   return n ? '<span class="sin-pago" title="Avisos de billetera que la app no supo leer (últimas 24 h)">'+n+'</span>' : '0';
 }
 function equipo(d) {
-  const partes = [d.manufacturer, d.modelo].filter(Boolean);
-  return esc(partes.length ? partes.join(" ") : (d.nombre || "Equipo " + d.dispositivo_id));
+  const modelo = [d.manufacturer, d.modelo].filter(Boolean).join(" ");
+  return esc(d.nombre) + (modelo && modelo !== d.nombre ? '<span class="motivo">'+esc(modelo)+'</span>' : "");
+}
+function avisosWa(a) {
+  if (a.activos) return esc(a.aceptado_lima);
+  if (a.aceptado_lima) return '<span class="mute">Baja '+esc(a.baja_lima || "")+'</span>';
+  return '<span class="mute">'+(a.ahora_no_lima ? "Ahora no" : "Sin aceptar")+'</span>';
 }
 function pintar() {
   const r = datos.resumen, u = datos.umbrales;
@@ -1055,9 +1070,10 @@ function pintar() {
       "<td>"+sinInterpretar(d.avisos_no_reconocidos)+"</td>" +
       "<td>"+num(d.veces_zombie_total)+"</td>" +
       "<td>"+num(d.veces_alarma_disparada)+"</td>" +
+      "<td>"+avisosWa(d.avisos_wa)+"</td>" +
       "<td>"+accion+"</td>" +
     "</tr>";
-  }).join("") : "<tr><td colspan='11' class='vacio'>No hay equipos activos.</td></tr>";
+  }).join("") : "<tr><td colspan='12' class='vacio'>No hay equipos activos.</td></tr>";
   const sin = datos.empresas_sin_equipos;
   document.getElementById("sin-equipos").innerHTML = sin.length
     ? '<ul class="sin-equipos">' + sin.map(e => "<li>"+esc(e.empresa)+" <small>("+esc(e.slug)+")"+
@@ -1090,8 +1106,8 @@ function sino(v, si, no) {
 }
 function pintarDetalle(j) {
   const d = j.dispositivo;
-  document.getElementById("lat-titulo").textContent = [d.manufacturer, d.modelo].filter(Boolean).join(" ") || d.nombre || ("Equipo " + d.dispositivo_id);
-  document.getElementById("lat-sub").textContent = d.empresa + " · equipo #" + d.dispositivo_id;
+  document.getElementById("lat-titulo").textContent = d.nombre;
+  document.getElementById("lat-sub").textContent = d.empresa + " · equipo #" + d.dispositivo_id + " · " + ([d.manufacturer, d.modelo].filter(Boolean).join(" ") || "modelo sin dato");
   let h = '<span class="badge b-'+esc(d.estado)+'">'+esc(d.estado)+'</span><span class="motivo">'+esc(d.motivo)+'</span>';
   h += '<dl class="datos" style="margin-top:10px">' +
     '<dt>Versión de la app</dt><dd>'+esc(d.app_version || "—")+'</dd>' +

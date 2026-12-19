@@ -4,6 +4,16 @@
 <h1>Hola, {{ yo.usuario.nombre }}</h1>
 <p class="sub">{{ yo.empresa.razon_social }} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}</p>
 
+{% if tarjeta_avisos %}
+<div class="tarjeta" id="tarjetaAvisos">
+  <h2>¿Quieres que te avisemos por WhatsApp si un celular deja de escuchar pagos?</h2>
+  <p class="mute">Te escribimos al número con el que entras al panel. Puedes cambiarlo cuando quieras en Dispositivos.</p>
+  <button class="btn" onclick="responderAvisos(true)">Sí, avísame</button>
+  <button class="btn sec" onclick="responderAvisos(false)">Ahora no</button>
+  <p class="resultado error" id="errorAvisos"></p>
+</div>
+{% endif %}
+
 <div class="tarjeta">
   <h2>¿Llegó este pago?</h2>
   <div class="fila">
@@ -54,6 +64,13 @@ const $ = id => document.getElementById(id);
   $("hora").value = d.toISOString().slice(0, 16);
 })();
 function hhmm(iso) { return iso ? iso.slice(11, 16) : "—"; }
+
+async function responderAvisos(si) {
+  const r = await api("/api/v1/panel/avisos", { method: "POST", body: JSON.stringify({ whatsapp: si }) });
+  if (!r.ok) { $("errorAvisos").textContent = errorDe(r); return; }
+  if (!si) { $("tarjetaAvisos").remove(); return; }
+  $("tarjetaAvisos").innerHTML = '<p class="ok">Listo: te avisaremos por WhatsApp al ' + esc(r.datos.avisos_numero) + '.</p>';
+}
 
 async function buscar() {
   const r = await api("/api/v1/panel/pagos/buscar", { method: "POST",

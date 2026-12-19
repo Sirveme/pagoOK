@@ -309,7 +309,7 @@ function celdas(x){
 }
 function equipos(m){
   return "<table><thead><tr><th>Equipo</th><th>Empresa</th><th>Android</th><th>App</th><th>Verde 7 d</th><th>Zombies / alarmas</th><th>Estado</th></tr></thead><tbody>" +
-    m.dispositivos.map(d => "<tr><td>#"+d.dispositivo_id+"</td><td>"+esc(d.empresa)+"</td><td>"+esc(d.android||"?")+"</td><td>"+esc(d.app_version||"?")+"</td>" +
+    m.dispositivos.map(d => "<tr><td>"+esc(d.nombre)+"<small>#"+d.dispositivo_id+"</small></td><td>"+esc(d.empresa)+"</td><td>"+esc(d.android||"?")+"</td><td>"+esc(d.app_version||"?")+"</td>" +
       "<td>"+verde(d)+"</td><td>"+d.zombies+" / "+d.alarmas+"</td>" +
       "<td><span class='badge b-"+d.estado+"'>"+esc(d.estado)+"</span><small>"+esc(d.ultimo_heartbeat_lima ? "heartbeat "+d.ultimo_heartbeat_lima : "sin heartbeat")+"</small></td></tr>").join("") +
     "</tbody></table>";

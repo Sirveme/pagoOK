@@ -107,6 +107,9 @@ class TestAlertaCaida(RevisionBase):
             self.db.add(Membresia(usuario_id=u.id, empresa_id=emp.id, rol="dueno", activo=True))
             self.db.add(DeviceEstadoActual(dispositivo_id=d.id, estado="verde", ultimo_heartbeat=caido,
                                            listener_conectado=True, permiso_notificaciones=True))
+            # Las dos aceptaron los avisos: la de revisión se excluye por ser de revisión.
+            emp.avisar_desconexion, emp.avisos_wa_numero = True, u.celular
+            emp.avisos_wa_aceptado_en = caido - timedelta(hours=1)
             ids.append(d.id)
         d_rev, d_norm = (self.db.get(Dispositivo, i) for i in ids)
         self.db.commit()

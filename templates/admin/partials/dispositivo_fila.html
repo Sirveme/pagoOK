@@ -1,7 +1,7 @@
 <div class="dispositivo-card" id="disp-{{ d.id }}">
   <div class="dispositivo-header">
     <div>
-      <strong>{{ d.nombre }}</strong>
+      <strong>{{ d.nombre_visible() }}</strong>
       {% if not d.activo %}<span class="badge badge-rojo">DESACTIVADO</span>{% endif %}
       {% if d.modelo %}<div class="text-soft text-pequeno">{{ d.modelo }}</div>{% endif %}
     </div>

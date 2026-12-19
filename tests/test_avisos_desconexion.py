@@ -94,7 +94,11 @@ class Base_(unittest.TestCase):
         Base.metadata.drop_all(self.engine)
 
     # ---------------- datos ----------------
-    def _empresa(self, slug, nombre, celular, **kw):
+    def _empresa(self, slug, nombre, celular, acepto=timedelta(days=30), **kw):
+        """Por defecto, una empresa que ya aceptó los avisos por WhatsApp."""
+        if acepto is not None:
+            kw = {"avisar_desconexion": True, "avisos_wa_aceptado_en": self.ahora - acepto,
+                  "avisos_wa_numero": celular, "avisos_wa_origen": "panel", **kw}
         e = Empresa(pais_codigo="PE", razon_social=nombre.upper(), nombre_comercial=nombre, slug=slug,
                     estado_cuenta="activa", prueba_fin=None, **kw)
         u = Usuario(nombre="Dueño " + nombre, celular=celular, activo=True)
@@ -372,7 +376,7 @@ class TestPanel(Base_):
 
     def test_pagina_y_placeholder_de_la_clave(self):
         c = self.login()
-        self.assertIn("Avisarme por WhatsApp si mi celular deja de escuchar pagos", c.get("/panel/dispositivos").text)
+        self.assertIn("Avisarme por WhatsApp si un celular deja de escuchar pagos", c.get("/panel/dispositivos").text)
         html = c.get("/panel/api-keys").text
         self.assertIn("Ej.: Mi sistema de ventas", html)
         self.assertNotIn("Sistema de MITA", html)

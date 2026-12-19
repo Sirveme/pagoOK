@@ -171,6 +171,7 @@ def calcular(db: Session, incluir_prueba: bool = False, ahora: Optional[datetime
                           for i in lista if i.cerrada_en is not None and i.ocurrido_en is not None]
         equipos.append({
             "dispositivo_id": d.id,
+            "nombre": d.nombre_visible(a),
             "empresa": e.nombre_comercial or e.razon_social,
             "marca": ((a.manufacturer if a else None) or d.manufacturer or "").strip().capitalize() or "Sin marca",
             "modelo": ((a.modelo if a else None) or d.modelo or "").strip() or "Sin modelo",

@@ -110,9 +110,15 @@ class Empresa(Base):
     # se puede eliminar, suspender ni modificar desde el panel (igual que las
     # empresas demo). Solo debe existir UNA (el slug revision-play del seed).
     es_cuenta_revision = Column(Boolean, default=False, nullable=False, server_default="false")
-    # zWeb-21: el dueño recibe un WhatsApp si un celular deja de escuchar pagos
-    # (interruptor del panel, activado por defecto). sql/avisos_desconexion_2026-12.sql
-    avisar_desconexion = Column(Boolean, default=True, nullable=False, server_default="true")
+    # Aviso por WhatsApp si un celular deja de escuchar pagos. Solo se envía con
+    # aceptación registrada: avisar_desconexion Y avisos_wa_aceptado_en (ver
+    # alerta_dispositivos.avisos_aceptados). sql/avisos_wa_aceptacion_2026-12.sql
+    avisar_desconexion = Column(Boolean, default=False, nullable=False, server_default="false")
+    avisos_wa_aceptado_en = Column(DateTime(timezone=True))   # UTC
+    avisos_wa_numero = Column(String(20))                     # a quién se envía (quien aceptó)
+    avisos_wa_origen = Column(String(20))                     # 'panel'
+    avisos_wa_baja_en = Column(DateTime(timezone=True))       # última baja
+    avisos_wa_ahora_no_en = Column(DateTime(timezone=True))   # respondió «Ahora no» a la tarjeta
     # --- Multi-empresa (sql/multiempresa_2026-10.sql) ---
     # `pais` del contrato = pais_codigo (ISO alfa-2). Tipo de id fiscal: RUC, RFC, NIT...
     id_fiscal_tipo = Column(String(10))

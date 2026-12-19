@@ -47,8 +47,23 @@ class Dispositivo(Base):
     # RAM total que informa Android, en MB (algo menor que la comercial).
     # NULL = la app no la envía. sql/ram_dispositivo_2026-12.sql
     ram_total_mb = Column(Integer)
+    # zWeb-23 (sql/avisos_wa_aceptacion_2026-12.sql). alias: nombre que le pone
+    # el dueño en el panel (ej. "Caja 1"); `nombre` sigue siendo marca y modelo.
+    alias = Column(String(30))
+    # Registro viejo de un teléfono que se volvió a vincular (app/services/celulares.py).
+    reemplazado_por = Column(Integer, ForeignKey("dispositivo.id", ondelete="SET NULL"))
+    reemplazado_en = Column(DateTime(timezone=True))
 
     empresa = relationship("Empresa")
+
+    def nombre_visible(self, estado=None) -> str:
+        """El mismo nombre en el panel, en /admin y en los avisos: "Caja 1
+        (Xiaomi)" si el dueño le puso nombre; si no, marca y modelo.
+        `estado` (DeviceEstadoActual) completa la marca de los equipos viejos."""
+        if self.alias:
+            marca = (self.manufacturer or getattr(estado, "manufacturer", None) or "").strip()
+            return f"{self.alias} ({marca})" if marca else self.alias
+        return self.nombre or self.modelo or getattr(estado, "modelo", None) or "tu celular"
 
 
 class NotificacionRaw(Base):

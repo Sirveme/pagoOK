@@ -29,6 +29,7 @@ from app.api.models_multiempresa import BancoConfig, CodigoVinculacion
 from app.api.models_webhook import Dispositivo
 from app.api.router_device import _ip_cliente, guardar_campos_opcionales
 from app.services import cuenta_empresa
+from app.services.celulares import reemplazar_misma_instalacion
 from app.services.secretos import hash_codigo, normalizar_codigo_vinculacion
 
 logger = logging.getLogger("pagook")
@@ -137,6 +138,7 @@ def vincular_equipo(db: Session, empresa: Empresa, data: dict) -> Dispositivo:
         db.add(disp)
     guardar_campos_opcionales(disp, data)
     db.flush()
+    reemplazar_misma_instalacion(db, disp)
     return disp
 
 

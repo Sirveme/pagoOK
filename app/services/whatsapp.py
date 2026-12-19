@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 
 from app.services import otp
 
@@ -34,10 +35,18 @@ def telefono_e164(texto: str | None) -> str | None:
     return None
 
 
+def limpiar_variable(texto) -> str:
+    """Una variable que Meta acepte: sin saltos de línea, tabulaciones ni
+    espacios seguidos (rechaza más de 4), y nunca vacía."""
+    t = re.sub(r"\s+", " ", str(texto if texto is not None else ""))
+    t = "".join(c for c in t if unicodedata.category(c) != "Cc")
+    return t.strip() or "-"
+
+
 def _componentes(parametros: list[str] | None) -> list[dict]:
     if not parametros:
         return []
-    return [{"type": "body", "parameters": [{"type": "text", "text": str(p)} for p in parametros]}]
+    return [{"type": "body", "parameters": [{"type": "text", "text": limpiar_variable(p)} for p in parametros]}]
 
 
 def enviar_plantilla(destino_e164: str, plantilla: str, parametros: list[str] | None = None) -> bool:
