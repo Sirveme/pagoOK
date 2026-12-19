@@ -1,6 +1,6 @@
 # Política de Privacidad de PagoOK
 
-*Última actualización: 18 de diciembre de 2026 · Versión 2026-12-v4*
+*Última actualización: 19 de diciembre de 2026 · Versión 2026-12-v4*
 
 PagoOK lee únicamente las notificaciones de las apps de bancos y billeteras compatibles con PagoOK (Yape, BCP, Interbank, BBVA, Scotiabank, Banco de la Nación, Pichincha, BanBif y Tunki), para confirmar los pagos que recibe tu negocio. Esta política explica qué datos tratamos, para qué y cómo puedes descargarlos o eliminarlos.
 
@@ -60,11 +60,13 @@ En resumen, PagoOK lee solo las apps de bancos y billeteras compatibles con Pago
 
 **Pagos que realizas.** Cuando tu banco te avisa de un pago que hiciste o de un consumo con tarjeta, PagoOK también lo registra. Así tu negocio y tu contador pueden conciliar ingresos y egresos en un solo lugar. Si usas la misma cuenta para gastos personales, puedes desactivar el registro de egresos desde la configuración de la app.
 
-**Preguntas por voz ("Pregúntale a PagoOK").** El micrófono se usa solo para escuchar tu pregunta, cuando tú tocas el botón. La voz se convierte en texto con el reconocimiento de voz de tu celular, dentro del propio equipo cuando está disponible; si no lo está, lo hace el servicio de voz configurado en tu Android (por ejemplo, el de Google), según sus propias condiciones. PagoOK no graba ni recibe tu voz.
+**Preguntas por voz ("Pregúntale a PagoOK").** El micrófono se usa solo para escuchar tu pregunta: cuando tú tocas el botón o, si elegiste el modo voz, también unos segundos después de que PagoOK habla, con la app abierta en pantalla. Si no oye una pregunta, se apaga solo. Cuando se abre solo, lo que no entiende como una pregunta no se guarda ni se envía a nuestros servidores. La voz se convierte en texto con el reconocimiento de voz de tu celular, dentro del propio equipo cuando está disponible; si no lo está, lo hace el servicio de voz configurado en tu Android (por ejemplo, el de Google), según sus propias condiciones. PagoOK no graba ni recibe tu voz.
 
 La app intenta responder sin internet. Solo si no entiende la pregunta, envía a nuestro servidor el texto de la pregunta, la hora y las etiquetas de grupos que creaste (por ejemplo "mis hijos"), para que un proveedor de inteligencia artificial la interprete (sección 6). Antes de enviarla, la app reemplaza los nombres de personas que reconoce por la palabra [NOMBRE]. No se envían tus pagos, y las personas que pusiste en cada etiqueta se quedan en tu celular. Para limitar el uso diario contamos la fecha, el celular, si se entendió y cuánto tardó; al día siguiente ese conteo deja de estar asociado a tu celular.
 
 **Preguntas anonimizadas ("Ayudar a mejorar PagoOK").** Si este interruptor está activo, guardamos tus preguntas, las haya entendido la app o no, para que PagoOK entienda mejor cómo se habla en cada país. Se guardan sin nombres: la app los reemplaza por [NOMBRE] y nuestro servidor revisa el texto otra vez y reemplaza lo que pueda ser un nombre o un número largo, como un celular o un documento. Junto al texto guardamos solo el país, el idioma, la versión de la app, si la resolvió la app o la inteligencia artificial, si se entendió, qué se interpretó y la fecha. No guardamos tu celular, tu cuenta ni tu negocio, así que no podemos saber quién hizo cada pregunta; por eso tampoco podemos buscar las tuyas para entregártelas o borrarlas. Puedes apagar el interruptor cuando quieras en la configuración de la app: desde ese momento tus preguntas no se guardan, y todo lo demás sigue funcionando igual.
+
+**Bluetooth del carro (opcional).** Si activas esta función, PagoOK usa el permiso de Bluetooth para mostrarte los dispositivos vinculados y saber cuándo se conecta el carro que elegiste. El nombre y la dirección de ese dispositivo se guardan solo en tu celular y nunca se envían a nuestros servidores.
 
 ## 5. Para qué usamos los datos
 

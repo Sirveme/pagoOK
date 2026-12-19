@@ -124,6 +124,10 @@ sonido*: **no marcar** ni recopilado ni compartido.
   política sí lo explica. Texto propuesto: "PagoOK no guarda ni envía tu voz. La
   convierte en texto el servicio de voz de tu Android, que puede usar internet."
 
+**Bluetooth del carro (1.9.12, 9123).** El permiso `BLUETOOTH_CONNECT` **no cambia**
+Data safety: el nombre y la dirección del carro se procesan y guardan solo en el
+celular, y Google no pide declarar lo que no sale del dispositivo.
+
 Fuentes: [Seguridad de los datos](https://support.google.com/googleplay/android-developer/answer/10787469?hl=es-419),
 [SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer),
 [RecognizerIntent](https://developer.android.com/reference/android/speech/RecognizerIntent).
