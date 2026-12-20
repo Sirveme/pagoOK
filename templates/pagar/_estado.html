@@ -8,7 +8,6 @@
   </div>
   {% if cobro.qr %}<div class="qr"><img src="{{ cobro.qr }}" alt="QR del Yape para pagar" width="220"></div>{% endif %}
   {% if cobro.titular %}<p class="mute">A nombre de {{ cobro.titular }}.</p>{% endif %}
-  <p class="mute">Si tu aplicación permite un mensaje, escribe <b>{{ orden.codigo }}</b>.</p>
 </div>
 {% endmacro %}
 {% macro caja_codigo(etiqueta) %}
