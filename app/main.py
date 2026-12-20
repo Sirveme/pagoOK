@@ -29,6 +29,7 @@ from app.api.router_interpretar import router as router_interpretar
 from app.api.router_panel import router as router_panel
 from app.api.router_pagar import router as router_pagar
 from app.api.router_cobros_admin import router as router_cobros_admin
+from app.api.router_cuentas_admin import router as router_cuentas_admin
 from app.api.router_privacidad import router as router_privacidad
 from app.api.router_terminos import router as router_terminos
 from app.api.router_correo import router as router_correo
@@ -169,6 +170,8 @@ app.include_router(router_panel)
 # zWeb-23: /pagar, /panel/comprobantes y /admin/cobros, también antes de /{slug}.
 app.include_router(router_pagar)
 app.include_router(router_cobros_admin)
+# /admin/cuentas (cobro por contrato, panel avanzado) y /admin/promociones.
+app.include_router(router_cuentas_admin)
 # /privacidad, /privacidad.txt, /eliminar-cuenta, /panel/eliminar, /admin/eliminaciones
 # (también ANTES del comodín /{slug}).
 app.include_router(router_privacidad)

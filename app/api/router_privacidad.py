@@ -222,15 +222,16 @@ def crear_solicitud(request: Request, payload: dict = Body(...), db: Session = D
 # =============================================================
 
 @router.get("/panel/eliminar", response_class=HTMLResponse)
+@router.get("/panel/app/eliminar", response_class=HTMLResponse)
 def pagina_panel_eliminar(request: Request, db: Session = Depends(get_db)):
+    from app.api.router_panel import _a_login, _al_inicio, _yo
     ctx = sesion_opcional(request, db)
     if ctx is None:
-        return RedirectResponse("/panel/login?siguiente=/panel/eliminar", status_code=303)
+        return _a_login(request)
     if not ctx.puede("administrar"):
-        return RedirectResponse("/panel", status_code=303)
-    from app.api.router_panel import _yo
+        return _al_inicio(request)
     return templates.TemplateResponse("panel/eliminar.html", {
-        "request": request, "yo": _yo(ctx, db), "frase": eliminacion.FRASE_CONFIRMACION,
+        "request": request, "yo": _yo(ctx, db, request), "frase": eliminacion.FRASE_CONFIRMACION,
         "permitida": eliminacion.eliminacion_permitida(ctx.empresa),
     })
 

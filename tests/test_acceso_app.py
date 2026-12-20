@@ -577,7 +577,8 @@ class TestElegirEmpresa(Base_):
         self.assertNotIn(">Actual<", r.text)
         self.assertEqual(r.text.count('class="tarjeta fila fila-empresa"'), 2)
         self.assertIn('data-actual="si"', r.text)
-        self.assertIn('location.href = "/panel"', r.text)
+        self.assertIn('BASE = "/panel"', r.text)
+        self.assertIn("location.href = BASE", r.text)
 
 
 # =====================================================================

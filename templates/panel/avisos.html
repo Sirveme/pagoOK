@@ -1,0 +1,23 @@
+{% extends "panel/base.html" %}
+{% block titulo %}Avisos por WhatsApp{% endblock %}
+{% block contenido %}
+<h1>Avisos por WhatsApp</h1>
+<p class="sub">Solo te escribimos si tú lo activas. Puedes apagarlo cuando quieras.</p>
+<section class="tarjeta">
+  <label class="interruptor">
+    <span>Avisarme por WhatsApp si un celular deja de escuchar pagos</span>
+    <input type="checkbox" role="switch" {% if celular.avisos_whatsapp %}checked{% endif %} onchange="cambiar(this)">
+  </label>
+  <p class="mute" id="estado" role="status">{% if celular.avisos_whatsapp %}Activado: te escribimos al {{ celular.avisos_numero }}.{% endif %}</p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+async function cambiar(el) {
+  const r = await api("/api/v1/panel/avisos", { method: "POST", body: JSON.stringify({ whatsapp: el.checked }) });
+  const estado = document.getElementById("estado");
+  if (!r.ok) { el.checked = !el.checked; estado.textContent = errorDe(r); return; }
+  estado.textContent = el.checked ? "Activado: te escribimos al " + r.datos.avisos_numero + "." : "Listo: no te enviaremos estos avisos.";
+}
+</script>
+{% endblock %}

@@ -1,0 +1,13 @@
+<section class="tarjeta plan{% if plan.urgente %} destacada{% endif %}{% if plan.vencida %} vencido{% endif %}">
+  <h2>Mi plan</h2>
+  <p class="plan-estado">{{ plan.texto }}</p>
+  {% if plan.promocion %}
+  <div class="promo">
+    {% if plan.promocion.imagen %}<img src="{{ plan.promocion.imagen }}" alt="{{ '' if plan.promocion.texto else 'Promoción de PagoOK' }}">{% endif %}
+    {% if plan.promocion.texto %}<p>{{ plan.promocion.texto }}</p>{% endif %}
+  </div>
+  {% endif %}
+  {% if plan.puede_pagar %}<a class="btn ancho" href="/pagar">Pagar</a>{% endif %}
+  {% if plan.nota %}<p class="mute">{{ plan.nota }}</p>{% endif %}
+  {% if plan.puede_ampliar %}<button type="button" class="enlace-boton" onclick="ampliarPrueba()">Ampliar mi prueba 15 días</button>{% endif %}
+</section>

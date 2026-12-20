@@ -12,6 +12,7 @@ Español neutro peruano en todos los textos de cara al usuario.
 from __future__ import annotations
 
 import os
+from html import escape
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
@@ -41,12 +42,12 @@ LOTE_RECALCULO = 500
 # AUTH (mínima, reutiliza mecanismos existentes)
 # =============================================================
 
-def _vista_html(slug: str, request: Request, db: Session, permiso: str, tipo: str):
+def _vista_html(slug: str, request: Request, db: Session, permiso: str, tipo: str, inicio: str = "/panel"):
     empresa = acceso_html_o_redirigir(slug, request, db, permiso)
     if not isinstance(empresa, Empresa):
         return empresa  # redirección al login
     nombre = empresa.nombre_comercial or empresa.razon_social or slug
-    return HTMLResponse(_html_lista_movimientos(slug, nombre, tipo))
+    return HTMLResponse(_html_lista_movimientos(slug, nombre, tipo, inicio))
 
 
 def _verificar_acceso_dueno(slug: str, request: Request, db: Session) -> Empresa:
@@ -496,88 +497,67 @@ def recalcular_interno(
 # HTML (autocontenido) — vistas cronológicas y config
 # =============================================================
 
-def _html_lista_movimientos(slug: str, nombre_empresa: str, tipo: str) -> str:
+def _html_lista_movimientos(slug: str, nombre_empresa: str, tipo: str, inicio: str = "/panel") -> str:
     es_egreso = tipo == "egreso"
     titulo = "Egresos" if es_egreso else "Ingresos"
-    color = "#ea6d40" if es_egreso else "#0f766e"
     plantilla = """<!DOCTYPE html>
 <html lang="es"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITULO__ · __NOMBRE__ · pagoOK</title>
-<style>
-  :root { --acento: __COLOR__; --jade:#0f766e; --coral:#ea6d40; --fondo:#faf6ef; --grafito:#1c1f26; --suave:#4b5563; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { font-family:'Inter',system-ui,sans-serif; background:var(--fondo); color:var(--grafito); padding:16px; }
-  .cont { max-width:900px; margin:0 auto; }
-  h1 { font-size:20px; color:var(--acento); margin-bottom:4px; }
-  .sub { font-size:13px; color:var(--suave); margin-bottom:16px; }
-  a.volver { color:var(--jade); font-size:13px; text-decoration:none; }
-  .filtros { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:14px 0; }
-  .filtros button, .filtros select { border:1px solid #ddd; background:#fff; border-radius:8px; padding:7px 11px; font-size:13px; cursor:pointer; font-family:inherit; }
-  .filtros button.activo { background:var(--acento); color:#fff; border-color:var(--acento); }
-  .toggle { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--suave); }
-  .rango-pers { display:flex; gap:6px; align-items:center; font-size:13px; color:var(--suave); }
-  .rango-pers input { border:1px solid #ddd; border-radius:8px; padding:6px 8px; font-size:13px; font-family:inherit; }
-  .btn-csv { margin-left:auto; background:var(--jade); color:#fff; border:none; }
-  table { width:100%; border-collapse:collapse; background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 1px 8px rgba(28,31,38,.06); }
-  th, td { text-align:left; padding:10px 12px; font-size:13px; border-bottom:1px solid #f0ece3; }
-  th { background:#f7f3ea; color:var(--suave); font-weight:600; }
-  td.monto { font-variant-numeric:tabular-nums; font-weight:700; color:var(--acento); }
-  .badge { background:#fef3c7; border:1px solid #fbbf24; border-radius:999px; padding:2px 8px; font-size:11px; }
-  .badge-prueba { background:#e0e7ff; border-color:#818cf8; color:#3730a3; font-weight:700; letter-spacing:.04em; }
-  .pag { display:flex; gap:10px; justify-content:center; align-items:center; margin:16px 0; }
-  .pag button { border:1px solid #ddd; background:#fff; border-radius:8px; padding:8px 14px; cursor:pointer; }
-  .pag button:disabled { opacity:.4; cursor:not-allowed; }
-  .vacio { text-align:center; padding:30px; color:var(--suave); }
-</style></head>
-<body><div class="cont">
-  <a class="volver" href="/__SLUG__">← Volver al inicio</a>
+<meta name="theme-color" content="#160C26">
+<link rel="stylesheet" href="/static/panel/panel.css?v=25">
+</head>
+<body class="ancha"><div class="cont">
+  <a class="volver" href="__INICIO__">← Volver al inicio</a>
   <h1>__TITULO__ de __NOMBRE__</h1>
-  <div class="sub" id="sub">Cargando...</div>
 
-  <div class="filtros">
-    <button data-rango="hoy" class="activo">Hoy</button>
-    <button data-rango="7">7 días</button>
-    <button data-rango="30">30 días</button>
-    <button data-rango="mes">Este mes</button>
-    <button data-rango="todo">Todo</button>
-    <span class="rango-pers">
+  <section class="tarjeta">
+    <div class="rangos">
+      <button data-rango="hoy" class="activo">Hoy</button>
+      <button data-rango="7">7 días</button>
+      <button data-rango="30">30 días</button>
+      <button data-rango="mes">Este mes</button>
+      <button data-rango="todo">Todo</button>
+    </div>
+    <div class="filtros">
       <label>Desde <input type="date" id="f-desde" autocomplete="off"></label>
       <label>Hasta <input type="date" id="f-hasta" autocomplete="off"></label>
-    </span>
-    <select id="metodo" autocomplete="off">
-      <option value="" selected>Todos</option>
-      <option value="yape" class="solo-ingreso">Yape</option>
-      <option value="plin">Plin</option>
-      <option value="transferencia">Transferencia</option>
-      <option value="tarjeta">Tarjeta</option>
-    </select>
-    <select id="tipo-egreso" style="display:none" autocomplete="off">
-      <option value="">Todos los tipos</option>
-      <option value="envio_billetera">Envío por billetera</option>
-      <option value="transferencia_enviada">Transferencia enviada</option>
-      <option value="consumo_tarjeta">Consumo con tarjeta</option>
-      <option value="retiro_cajero">Retiro en cajero</option>
-      <option value="pago_servicio">Pago de servicio</option>
-      <option value="cargo_recurrente">Cargo recurrente</option>
-      <option value="otro_egreso">Otro egreso</option>
-    </select>
-    <label class="toggle" title="Oculta las transferencias que confirmaste como movimientos entre tus propias cuentas">
-      <input type="checkbox" id="solo-negocio" autocomplete="off"> Solo del negocio</label>
-    <button class="btn-csv" id="csv">Descargar CSV</button>
-  </div>
-  <div class="sub" id="totales"></div>
+      <label>Medio <select id="metodo" autocomplete="off">
+        <option value="" selected>Todos</option>
+        <option value="yape" class="solo-ingreso">Yape</option>
+        <option value="plin">Plin</option>
+        <option value="transferencia">Transferencia</option>
+        <option value="tarjeta">Tarjeta</option>
+      </select></label>
+      <label id="caja-tipo" style="display:none">Tipo <select id="tipo-egreso" autocomplete="off">
+        <option value="">Todos los tipos</option>
+        <option value="envio_billetera">Envío por billetera</option>
+        <option value="transferencia_enviada">Transferencia enviada</option>
+        <option value="consumo_tarjeta">Consumo con tarjeta</option>
+        <option value="retiro_cajero">Retiro en cajero</option>
+        <option value="pago_servicio">Pago de servicio</option>
+        <option value="cargo_recurrente">Cargo recurrente</option>
+        <option value="otro_egreso">Otro egreso</option>
+      </select></label>
+      <label class="interruptor"><span>Solo del negocio<small>Oculta los movimientos entre tus propias cuentas</small></span>
+        <input type="checkbox" role="switch" id="solo-negocio" autocomplete="off"></label>
+    </div>
+  </section>
 
-  <table>
-    <thead><tr><th>Fecha</th><th>Hora</th><th>Método</th><th>__COL_NOMBRE__</th><th>Monto</th><th>Origen</th><th>Estado</th></tr></thead>
-    <tbody id="tbody"><tr><td colspan="7" class="vacio">Cargando...</td></tr></tbody>
-  </table>
-
-  <div class="pag">
-    <button id="ant" disabled>← Anterior</button>
-    <span id="pag-info">Página 1</span>
-    <button id="sig" disabled>Siguiente →</button>
-  </div>
+  <section class="tarjeta">
+    <p class="totales" id="totales"></p>
+    <p class="mute" id="sub">Cargando…</p>
+    <table class="apilada movimientos">
+      <thead><tr><th>Fecha</th><th>Hora</th><th>Medio</th><th>__COL_NOMBRE__</th><th>Monto</th><th>Origen</th><th>Estado</th></tr></thead>
+      <tbody id="tbody"><tr><td colspan="7" class="vacio">Cargando…</td></tr></tbody>
+    </table>
+    <div class="paginas">
+      <button id="ant" disabled>← Anterior</button>
+      <span id="pag-info">Página 1</span>
+      <button id="sig" disabled>Siguiente →</button>
+    </div>
+    <button class="btn sec ancho" id="csv">Descargar para Excel</button>
+  </section>
 </div>
 <script>
 const SLUG = "__SLUG__";
@@ -621,7 +601,7 @@ function filtrosQS() {
          "&solo_negocio="+document.getElementById("solo-negocio").checked+
          (tipoEgreso ? "&tipo_egreso="+encodeURIComponent(tipoEgreso) : "");
 }
-if (ES_EGRESO) document.getElementById("tipo-egreso").style.display = "";
+if (ES_EGRESO) document.getElementById("caja-tipo").style.display = "";
 // Yape no notifica a quien paga: en egresos ese filtro siempre daría vacío.
 if (ES_EGRESO) document.querySelectorAll("#metodo .solo-ingreso").forEach(o => o.remove());
 // Al cargar, filtros en su valor por defecto (el navegador puede reponer uno viejo).
@@ -646,10 +626,10 @@ async function cargar() {
     tb.innerHTML = data.movimientos.map(p => {
       const simbolo = p.moneda === "USD" ? "$" : "S/";
       const flecha = ES_EGRESO ? "→ " : "";
-      const estado = p.es_prueba ? '<span class="badge badge-prueba">PRUEBA</span>' : (p.necesita_revision ? '<span class="badge">🏠 ¿Tuyo?</span>' : (p.confirmacion_usuario==="confirmado_interno" ? "Cuenta propia" : ""));
+      const estado = p.es_prueba ? '<span class="etiqueta-prueba">PRUEBA</span>' : (p.necesita_revision ? '<span class="chip amarillo">🏠 ¿Tuyo?</span>' : (p.confirmacion_usuario==="confirmado_interno" ? "Cuenta propia" : ""));
       const medio = ES_EGRESO && p.tipo_egreso_label ? p.tipo_egreso_label + " · " + p.metodo_label : p.metodo_label;
       const tarjeta = p.tarjeta_ultimos4 ? " (•••• " + esc(p.tarjeta_ultimos4) + ")" : "";
-      return "<tr><td>"+esc(p.fecha)+"</td><td>"+esc(p.hora)+"</td><td>"+esc(medio)+tarjeta+"</td><td>"+flecha+esc(p.titular_corto)+"</td><td class=monto>"+simbolo+" "+esc(p.monto)+"</td><td title='"+(p.origen==="correo"?"Correo del banco":"Aviso del celular")+"'>"+(p.origen==="correo"?"✉️ correo":"📱 celular")+"</td><td>"+estado+"</td></tr>";
+      return "<tr><td>"+esc(p.fecha)+"</td><td>"+esc(p.hora)+"</td><td>"+esc(medio)+tarjeta+"</td><td class=nombre>"+flecha+esc(p.titular_corto)+"</td><td class=monto>"+simbolo+" "+esc(p.monto)+"</td><td title='"+(p.origen==="correo"?"Correo del banco":"Aviso del celular")+"'>"+(p.origen==="correo"?"✉️ correo":"📱 celular")+"</td><td>"+estado+"</td></tr>";
     }).join("");
   }
   document.getElementById("sub").textContent = "Mostrando " + data.movimientos.length + " de " + data.total + " movimientos";
@@ -662,14 +642,14 @@ async function cargar() {
   document.getElementById("sig").disabled = !data.hay_siguiente;
 }
 
-document.querySelectorAll(".filtros [data-rango]").forEach(b => b.addEventListener("click", () => {
-  document.querySelectorAll(".filtros [data-rango]").forEach(x => x.classList.remove("activo"));
+document.querySelectorAll("[data-rango]").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-rango]").forEach(x => x.classList.remove("activo"));
   b.classList.add("activo"); rango = b.dataset.rango; pagina = 1;
   document.getElementById("f-desde").value = ""; document.getElementById("f-hasta").value = "";
   cargar();
 }));
 ["f-desde", "f-hasta"].forEach(id => document.getElementById(id).addEventListener("change", () => {
-  document.querySelectorAll(".filtros [data-rango]").forEach(x => x.classList.remove("activo"));
+  document.querySelectorAll("[data-rango]").forEach(x => x.classList.remove("activo"));
   rango = "personalizado"; pagina = 1; cargar();
 }));
 document.getElementById("metodo").addEventListener("change", () => { pagina = 1; cargar(); });
@@ -696,12 +676,25 @@ cargar();
 </body></html>"""
     return (plantilla
             .replace("__TITULO__", titulo)
-            .replace("__COLOR__", color)
             .replace("__COL_NOMBRE__", "Destinatario" if es_egreso else "Titular")
             .replace("__ES_EGRESO__", "true" if es_egreso else "false")
             .replace("__TIPO__", tipo)
+            .replace("__INICIO__", inicio)
             .replace("__SLUG__", slug)
-            .replace("__NOMBRE__", nombre_empresa))
+            .replace("__NOMBRE__", escape(nombre_empresa)))
+
+
+@router.get("/panel/app/ingresos", response_class=HTMLResponse)
+@router.get("/panel/app/egresos", response_class=HTMLResponse)
+def vista_movimientos_app(request: Request, db: Session = Depends(get_db)):
+    from app.api.deps_empresa import sesion_opcional
+    ctx = sesion_opcional(request, db)
+    if ctx is None:
+        return RedirectResponse(f"/panel/login?siguiente={request.url.path}", status_code=303)
+    tipo, permiso = ("ingreso", "ver_pagos") if request.url.path.endswith("ingresos") else ("egreso", "reportes")
+    if not ctx.puede(permiso):
+        return RedirectResponse("/panel/app", status_code=303)
+    return _vista_html(ctx.empresa.slug, request, db, permiso, tipo, "/panel/app")
 
 
 @router.get("/{slug}/ingresos", response_class=HTMLResponse)
@@ -847,4 +840,4 @@ pintar();
     return (plantilla
             .replace("__CUENTAS_JSON__", _json.dumps(cuentas))
             .replace("__SLUG__", slug)
-            .replace("__NOMBRE__", nombre_empresa))
+            .replace("__NOMBRE__", escape(nombre_empresa)))

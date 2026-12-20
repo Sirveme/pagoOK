@@ -2,7 +2,7 @@
 {% block titulo %}Elegir empresa{% endblock %}
 {% block contenido %}
 <h1>¿Con qué empresa quieres trabajar?</h1>
-<p class="sub">Tienes acceso a varias empresas. Puedes cambiar cuando quieras desde el menú.</p>
+<p class="sub">Tienes acceso a varias empresas. Puedes cambiar cuando quieras en Más opciones.</p>
 {% for e in empresas %}
 {% set actual = e.empresa_id == yo.empresa.id %}
 <div class="tarjeta fila fila-empresa" style="align-items:center;cursor:pointer" role="button" tabindex="0"
@@ -19,10 +19,10 @@
 <script>
 async function elegir(id) {
   const r = await api("/panel/empresa", { method: "POST", body: JSON.stringify({ empresa_id: id }) });
-  if (r.ok) location.href = r.datos.redirigir; else alert(errorDe(r));
+  if (r.ok) location.href = BASE; else alert(errorDe(r));
 }
 function abrir(fila) {
-  if (fila.dataset.actual === "si") location.href = "/panel";
+  if (fila.dataset.actual === "si") location.href = BASE;
   else elegir(Number(fila.dataset.empresa));
 }
 // Toda la fila es clicable (y se activa con Enter o Espacio desde el teclado).

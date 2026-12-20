@@ -2,7 +2,7 @@
 {% block titulo %}Eliminar cuenta{% endblock %}
 {% block contenido %}
 <h1>Descargar y eliminar tus datos</h1>
-<p class="sub">{{ yo.empresa.razon_social }} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}</p>
+<p class="sub">{{ yo.empresa.razon_social }}{% if yo.empresa.id_fiscal %} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}{% endif %}</p>
 
 {% if not permitida %}
 <div class="aviso vencida">Esta empresa es de demostración o la principal de PagoOK y no se puede eliminar desde aquí.</div>
@@ -13,7 +13,7 @@
     <p class="mute">Un archivo ZIP con la empresa, los celulares, los ingresos, los egresos, tu equipo y las credenciales API
        (solo nombre y fecha; nunca las claves). Se abre en Excel.</p>
     <a class="btn" href="/api/v1/panel/exportar" onclick="setTimeout(() => marcarDescarga(true), 800)">Descargar mis datos</a>
-    <label style="margin-top:14px"><input type="checkbox" id="sinDescarga" style="width:auto" onchange="actualizar()">
+    <label style="margin-top:14px"><input type="checkbox" id="sinDescarga" class="casilla" onchange="actualizar()">
       No necesito descargar mis datos</label>
   </div>
 
@@ -23,7 +23,7 @@
        tu equipo y las sesiones. <b>No se puede deshacer.</b></p>
     <label for="frase">Para confirmar, escribe exactamente: <b>{{ frase }}</b></label>
     <input id="frase" autocomplete="off" oninput="actualizar()">
-    <button class="btn" id="btnEliminar" style="background:var(--rojo)" disabled onclick="eliminar()">Eliminar mis datos</button>
+    <button class="btn" id="btnEliminar" disabled onclick="eliminar()">Eliminar mis datos</button>
     <p class="resultado error" id="error"></p>
   </div>
 </div>
@@ -51,7 +51,7 @@ async function eliminar() {
     frase: $("frase").value, descarga: $("sinDescarga").checked ? "no_necesito" : "descargado" }) });
   if (!r.ok) { $("error").textContent = errorDe(r); return; }
   $("zona").classList.add("oculto"); $("fin").classList.remove("oculto");
-  document.querySelectorAll(".cabecera .nav a, .cabecera .nav button").forEach(e => e.remove());
+  document.querySelectorAll(".menu, .volver").forEach(e => e.remove());
 }
 </script>
 {% endblock %}

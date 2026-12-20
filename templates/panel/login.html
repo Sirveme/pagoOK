@@ -2,7 +2,7 @@
 {% block titulo %}Ingresar{% endblock %}
 {% block publico %}
 <div class="centro">
-  <div class="logo" style="font-size:30px;text-align:center">pago<span class="ok">OK</span></div>
+  <h1 class="marca-grande"><span class="logo-ok">OK</span> PAGO OK</h1>
   <p class="sub" style="text-align:center">Ingresa con tu celular. Te enviaremos un código por WhatsApp.</p>
   <div class="tarjeta">
     <div id="paso1">
@@ -61,7 +61,8 @@ async function verificar() {
   if (!r.ok) { $("error").textContent = errorDe(r); return; }
   // ?siguiente=/panel/... o /pagar/... (solo rutas propias, nunca externas)
   const sig = new URLSearchParams(location.search).get("siguiente") || "";
-  location.href = (/^\/(panel|pagar)(\/[A-Za-z0-9-]*)?$/.test(sig) && !r.datos.requiere_elegir) ? sig : r.datos.redirigir;
+  if (r.datos.requiere_elegir) location.href = sig.startsWith("/panel/app") ? "/panel/app/elegir-empresa" : r.datos.redirigir;
+  else location.href = /^\/(panel|pagar)(\/[A-Za-z0-9-]*){0,2}$/.test(sig) ? sig : r.datos.redirigir;
 }
 function volver() { $("paso2").classList.add("oculto"); $("paso1").classList.remove("oculto"); }
 </script>

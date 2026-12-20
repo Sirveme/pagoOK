@@ -160,11 +160,13 @@ def fijar_acepta_contacto(db: Session, empresa_id: int, acepta: bool) -> bool:
 
 
 def texto_cuenta(e: Empresa, ahora: Optional[datetime] = None) -> str:
-    """'Cortesía', 'Prueba · 2 días', 'Vencida', 'Activa', 'Suspendida' (sin
+    """'Cortesía', 'Por contrato', 'Prueba · 2 días', 'Vencida', 'Activa', 'Suspendida' (sin
     modificar la empresa: no usa refrescar_estado)."""
     estado = e.estado_cuenta or cuenta_empresa.PRUEBA
     if estado == cuenta_empresa.CORTESIA:
         return "Cortesía"
+    if cuenta_empresa.por_contrato(e) and estado != cuenta_empresa.SUSPENDIDA:
+        return "Por contrato"
     if estado == cuenta_empresa.PRUEBA:
         dias = cuenta_empresa.dias_restantes(e, ahora)
         if dias == 0:

@@ -407,9 +407,13 @@ def _tomar_lote(db: Session, ahora: datetime, limite: int) -> list[int]:
         .where(
             Empresa.slug != "perusistemas",
             or_(
-                Empresa.estado_cuenta.in_(("vencida", "suspendida")),
-                and_(Empresa.estado_cuenta == "prueba", Empresa.prueba_fin < ahora),
-                and_(Empresa.estado_cuenta == "activa", Empresa.plan_hasta < ahora),
+                Empresa.estado_cuenta == "suspendida",
+                and_(Empresa.cobro_contrato == False, or_(  # noqa: E712  (por contrato nunca vence)
+                    Empresa.estado_cuenta == "vencida",
+                    and_(Empresa.estado_cuenta == "prueba", Empresa.prueba_fin < ahora),
+                    and_(Empresa.estado_cuenta == "activa", Empresa.plan_hasta < ahora,
+                         Empresa.vuelve_sin_vencimiento == False),  # noqa: E712
+                )),
             ),
         )
     )

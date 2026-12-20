@@ -1,0 +1,28 @@
+<section class="tarjeta">
+  <h2>¿Llegó este pago?</h2>
+  <div class="fila">
+    <div><label for="monto">Monto (S/)</label><input id="monto" inputmode="decimal" placeholder="30.00"></div>
+    <div><label for="hora">Hora aproximada</label><input id="hora" type="datetime-local"></div>
+  </div>
+  <button class="btn ancho" onclick="buscar()">Buscar</button>
+  <div class="resultado" id="resBuscar" role="status"></div>
+</section>
+<script>
+(function () {  // hora actual en el buscador
+  const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  document.getElementById("hora").value = d.toISOString().slice(0, 16);
+})();
+async function buscar() {
+  const valor = id => document.getElementById(id).value, caja = document.getElementById("resBuscar");
+  const r = await api("/api/v1/panel/pagos/buscar", { method: "POST",
+    body: JSON.stringify({ monto: valor("monto"), fecha_hora: valor("hora"), ventana_minutos: 30 }) });
+  if (!r.ok) { caja.innerHTML = '<span class="error">' + esc(errorDe(r)) + '</span>'; return; }
+  const d = r.datos, p = d.pago;
+  const clase = d.nivel === "alta" ? "ok" : (d.nivel === "media" ? "" : "error");
+  let html = '<p class="' + clase + '"><b>' + esc(d.mensaje) + '</b></p>';
+  if (p) html += '<p>' + esc(p.contraparte || "—") + ' · ' + esc(p.institucion) + ' · <span class="monto">S/ ' + esc(p.monto) +
+                 '</span> · ' + esc((p.fecha_hora || "").slice(11, 16)) + '</p>';
+  if (d.candidatos && d.candidatos.length) html += '<p class="mute">' + d.candidatos.length + ' pagos posibles.</p>';
+  caja.innerHTML = html;
+}
+</script>

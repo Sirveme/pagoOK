@@ -613,7 +613,7 @@ class TestPaginas(Base_):
         dueno = self.login("+51911111111")
         inicio = dueno.get("/panel").text
         self.assertIn("CLINICA A", inicio)
-        self.assertIn("periodo de prueba", inicio)
+        self.assertIn("Prueba gratis: te quedan", inicio)
         self.assertIn("/panel/dispositivos", inicio)
         self.assertIn("Vincular un celular", dueno.get("/panel/dispositivos").text)
         self.assertIn("Quitar acceso", dueno.get("/panel/equipo").text)
@@ -623,7 +623,8 @@ class TestPaginas(Base_):
         self.miembro(self.a, "almacen", "+51977777777")
         almacen = self.login("+51977777777")
         inicio = almacen.get("/panel").text
-        self.assertNotIn("Pagos de hoy", inicio)
+        self.assertNotIn("Cobrado hoy", inicio)
+        self.assertIn("¿Llegó este pago?", inicio)
         self.assertNotIn("/panel/dispositivos", inicio)
         r = almacen.get("/panel/equipo", follow_redirects=False)
         self.assertEqual((r.status_code, r.headers["location"]), (303, "/panel"))

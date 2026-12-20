@@ -132,6 +132,14 @@ class Empresa(Base):
     # "activa" = activada a mano, sin vencimiento.
     plan_codigo = Column(String(20))
     plan_hasta = Column(DateTime(timezone=True))
+    # --- sql/panel_simple_2026-12.sql ---
+    # Compró días una cuenta sin vencimiento: al acabarse, vuelve a no vencer.
+    vuelve_sin_vencimiento = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Proyecto a medida que se cobra por su propio proyecto (/admin/cuentas): sin
+    # Pagar ni «Mi plan», y nunca vence por plan.
+    cobro_contrato = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Panel con Clave API, Correo del banco y «Marcar usado».
+    panel_avanzado = Column(Boolean, nullable=False, default=False, server_default="false")
     creada_en = Column(DateTime, server_default=func.now())
     actualizada_en = Column(DateTime, server_default=func.now())
 

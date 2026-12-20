@@ -2,7 +2,7 @@
 {% block titulo %}Clave API{% endblock %}
 {% block contenido %}
 <h1>Clave API</h1>
-<p class="sub">{{ yo.empresa.razon_social }} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}</p>
+<p class="sub">{{ yo.empresa.razon_social }}{% if yo.empresa.id_fiscal %} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}{% endif %}</p>
 
 <div class="tarjeta">
   <h2>Tus claves</h2>
@@ -21,7 +21,7 @@
 </div>
 
 <!-- La clave recién generada se muestra UNA sola vez aquí -->
-<div class="tarjeta" id="caja-clave" style="display:none; border:1px solid var(--jade,#0f766e)">
+<div class="tarjeta destacada" id="caja-clave" style="display:none">
   <h2>Tu clave nueva</h2>
   <p class="mute">Cópiala y guárdala ahora. Por seguridad <b>no se vuelve a mostrar</b>.</p>
   <div class="enlace" id="clave" style="word-break:break-all; font-family:monospace"></div>
@@ -61,7 +61,7 @@ async function cargar() {
       ? `<button class="btn sec" onclick="regenerar(${k.id})">Regenerar</button>
          <button class="btn sec" onclick="desactivar(${k.id})">Desactivar</button>`
       : "";
-    return `<div class="fila-key" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #f0ece3">
+    return `<div class="fila-key" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--linea)">
         <div style="flex:1;min-width:180px"><b>${esc(k.nombre)}</b>
           <div class="mute" style="font-family:monospace">${esc(k.prefijo || "")}…${estado}</div></div>
         ${acciones}

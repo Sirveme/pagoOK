@@ -6,8 +6,14 @@ Ingreso:
   POST /panel/empresa          {empresa_id}        -> cambia de empresa (varias membresías)
   POST /panel/logout
 
-Páginas: /panel, /panel/login, /panel/elegir-empresa, /panel/dispositivos,
-         /panel/equipo, /panel/api-keys, /unirse/{token}
+Páginas: /panel (simple: cobrado hoy, estado del celular, últimos pagos, Mi plan),
+         /panel/mas (Más opciones), /panel/buscar, /panel/avisos, /panel/login,
+         /panel/elegir-empresa, /panel/dispositivos, /panel/equipo,
+         /panel/api-keys (solo se enlaza en modo avanzado), /unirse/{token}
+         /panel/promocion/{id}/imagen
+         /panel/app y /panel/app/... : las mismas páginas para la app Android, sin
+         Pagar, «Mi plan», precios ni enlaces a planes (Google Play). Ver
+         docs/panel-app-especificacion.md
 
 API del panel (cookie de sesión; permisos por rol en el backend):
   GET    /api/v1/panel/yo
@@ -21,6 +27,7 @@ API del panel (cookie de sesión; permisos por rol en el backend):
   POST   /api/v1/panel/dispositivos/{id}/nombre  {nombre}  administrar (zWeb-23)
   POST   /api/v1/panel/dispositivos/{id}/reemplazado  administrar (zWeb-23)
   POST   /api/v1/panel/avisos  {whatsapp}         administrar (zWeb-21; aceptación zWeb-23)
+  POST   /api/v1/panel/avanzado  {activo}         administrar
   POST   /api/v1/panel/invitaciones              administrar
   GET    /api/v1/panel/equipo                    administrar
   DELETE /api/v1/panel/equipo/{usuario_id}       administrar
@@ -40,6 +47,7 @@ import threading
 import time
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -47,6 +55,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.admin import superadmin
 from app.admin.db import get_db
 from app.admin.models import Empresa
 from app.api.deps_empresa import (
@@ -55,11 +64,13 @@ from app.api.deps_empresa import (
 )
 from app.api.models_cuenta import CuentaApi, generar_api_key, hash_api_key, prefijo_visible
 from app.api.models_device import DeviceEstadoActual
+from app.api.models_mi_plan import Promocion
 from app.api.models_multiempresa import (
     ROLES, CodigoVinculacion, Invitacion, Membresia, Usuario,
 )
 from app.api.models_webhook import Dispositivo, PagoDetectado
-from app.services import celulares, cuenta_empresa
+from app.config import get_settings
+from app.services import celulares, cuenta_empresa, mi_plan
 from app.services.conciliacion import (
     PagoNoEncontrado, PagoYaUsado, consultar_pago, marcar_usado_panel, serializar_pago,
 )
@@ -252,8 +263,22 @@ def logout(request: Request, db: Session = Depends(get_db)):
 # API DEL PANEL
 # =============================================================
 
-def _yo(ctx: SesionCtx, db: Session) -> dict:
+def es_vista_app(request: Request | None) -> bool:
+    """La pidió la app Android. Va en la dirección y no en una cookie: el
+    navegador es el mismo, y quien entra a /panel por su cuenta sí ve Pagar."""
+    return request is not None and (request.url.path + "/").startswith("/panel/app/")
+
+
+def enlace_ayuda(empresa: Empresa) -> str:
+    nombre = empresa.nombre_comercial or empresa.razon_social
+    return f"{get_settings().whatsapp_link}?text={quote(f'Hola, necesito ayuda con PagoOK ({nombre})', safe='')}"
+
+
+def _yo(ctx: SesionCtx, db: Session, request: Request | None = None) -> dict:
+    app = es_vista_app(request)
+    dueno = ctx.puede("administrar") and not app          # en la app, nada de planes
     return {
+        "app": app, "base": "/panel/app" if app else "/panel",
         "usuario": {"id": ctx.usuario.id, "nombre": ctx.usuario.nombre},
         "empresa": {
             "id": ctx.empresa.id, "slug": ctx.empresa.slug,
@@ -265,7 +290,10 @@ def _yo(ctx: SesionCtx, db: Session) -> dict:
         "rol_etiqueta": ETIQUETA_ROL.get(ctx.rol, ctx.rol),
         "permisos": sorted(p for p in PERMISOS if ctx.puede(p)),
         "cuenta": cuenta_empresa.info_cuenta(db, ctx.empresa),
-        "usa_planes": ctx.puede("administrar") and cuenta_empresa.usa_planes(ctx.empresa),
+        "usa_planes": dueno and cuenta_empresa.usa_planes(ctx.empresa),
+        "puede_pagar": dueno and cuenta_empresa.motivo_sin_pago(ctx.empresa, ctx.estado_cuenta) is None,
+        "avanzado": bool(ctx.empresa.panel_avanzado),
+        "ayuda": enlace_ayuda(ctx.empresa),
         "solo_lectura": ctx.bloqueada,
         "varias_empresas": len(_empresas_de(db, ctx.usuario.id)) > 1,
     }
@@ -451,24 +479,48 @@ def _fila_dispositivo(d: Dispositivo, e: DeviceEstadoActual | None, no_reconocid
     }
 
 
-@router.get("/api/v1/panel/dispositivos")
-def panel_dispositivos(ctx: SesionCtx = Depends(requiere("administrar")), db: Session = Depends(get_db)):
+def _filas_dispositivos(db: Session, empresa: Empresa) -> list[dict]:
     from app.api.router_device import _conteo_no_reconocido
     filas = (
         db.query(Dispositivo, DeviceEstadoActual)
         .outerjoin(DeviceEstadoActual, DeviceEstadoActual.dispositivo_id == Dispositivo.id)
-        .filter(Dispositivo.empresa_id == ctx.empresa.id)
+        .filter(Dispositivo.empresa_id == empresa.id)
         .order_by(Dispositivo.id.desc())
         .all()
     )
     no_rec = _conteo_no_reconocido(db, [d.id for d, _ in filas if d.activo])
     ahora = _ahora()
     nuevos = celulares.sugerir_reemplazos(filas, ahora)
+    return [_fila_dispositivo(d, e, no_rec.get(d.id, 0), ahora, nuevos.get(d.id)) for d, e in filas]
+
+
+@router.get("/api/v1/panel/dispositivos")
+def panel_dispositivos(ctx: SesionCtx = Depends(requiere("administrar")), db: Session = Depends(get_db)):
     return {
         "empresa": ctx.empresa.nombre_comercial or ctx.empresa.razon_social,
         **_avisos_wa(ctx.empresa),
-        "dispositivos": [_fila_dispositivo(d, e, no_rec.get(d.id, 0), ahora, nuevos.get(d.id)) for d, e in filas],
+        "dispositivos": _filas_dispositivos(db, ctx.empresa),
     }
+
+
+def _linea_celulares(filas: list[dict]) -> dict | None:
+    """Los celulares en una sola línea para el Inicio: si uno falla, ese. Los que
+    llevan más de 7 días sin uso no cuentan si hay otro en uso. None: no hay
+    ninguno vinculado."""
+    activos = [f for f in filas if f["activo"]]
+    if not activos:
+        return None
+    en_uso = [f for f in activos if f["estado"] != "inactivo"] or activos
+    for estado in ("rojo", "inactivo", "amarillo"):
+        malo = next((f for f in en_uso if f["estado"] == estado), None)
+        if malo is not None:
+            que = {"rojo": "dejó de escuchar pagos", "inactivo": "no se conecta hace más de 7 días",
+                   "amarillo": "necesita revisión"}[estado]
+            quien = "Tu celular" if len(en_uso) == 1 else malo["nombre"]
+            return {"color": "amarillo" if estado == "amarillo" else "rojo", "texto": f"{quien} {que}",
+                    "detalle": malo["texto"]}
+    return {"color": "verde", "detalle": None, "texto": "Tu celular está escuchando pagos" if len(en_uso) == 1
+            else f"Tus {len(en_uso)} celulares están escuchando pagos"}
 
 
 def _avisos_wa(empresa: Empresa) -> dict:
@@ -569,6 +621,19 @@ def panel_avisos(
     logger.info(f"Avisos por WhatsApp {'aceptados' if payload['whatsapp'] else 'rechazados o dados de baja'} "
                 f"(empresa {ctx.empresa.id}, usuario {ctx.usuario.id})")
     return {"ok": True, **_avisos_wa(ctx.empresa)}
+
+
+@router.post("/api/v1/panel/avanzado")
+def panel_avanzado(
+    payload: dict = Body(...),
+    ctx: SesionCtx = Depends(requiere("administrar")),
+    db: Session = Depends(get_db),
+):
+    if not isinstance(payload.get("activo"), bool):
+        raise HTTPException(400, "Falta 'activo' (true o false)")
+    ctx.empresa.panel_avanzado = payload["activo"]
+    db.commit()
+    return {"ok": True, "activo": payload["activo"]}
 
 
 @router.post("/api/v1/panel/dispositivos/codigo")
@@ -785,55 +850,115 @@ def unirse_verificar(token: str, request: Request, payload: dict = Body(...), db
 # =============================================================
 
 def _pagina(request: Request, plantilla: str, ctx: SesionCtx | None, db: Session, **extra):
-    datos = {"request": request, "yo": _yo(ctx, db) if ctx else None, **extra}
+    datos = {"request": request, "yo": _yo(ctx, db, request) if ctx else None, **extra}
     return templates.TemplateResponse(f"panel/{plantilla}", datos)
 
 
 @router.get("/panel/login", response_class=HTMLResponse)
 def pagina_login(request: Request, db: Session = Depends(get_db)):
     if sesion_opcional(request, db) is not None:
-        return RedirectResponse("/panel", status_code=303)
+        app = request.query_params.get("siguiente", "").startswith("/panel/app")
+        return RedirectResponse("/panel/app" if app else "/panel", status_code=303)
     return _pagina(request, "login.html", None, db)
 
 
+def _a_login(request: Request) -> RedirectResponse:
+    """Al ingresar vuelve a la misma página (y la app, a su vista)."""
+    ruta = request.url.path
+    return RedirectResponse("/panel/login" + ("" if ruta == "/panel" else f"?siguiente={ruta}"), status_code=303)
+
+
+def _al_inicio(request: Request) -> RedirectResponse:
+    return RedirectResponse("/panel/app" if es_vista_app(request) else "/panel", status_code=303)
+
+
 @router.get("/panel", response_class=HTMLResponse)
+@router.get("/panel/app", response_class=HTMLResponse)
 def pagina_inicio(request: Request, db: Session = Depends(get_db)):
     ctx = sesion_opcional(request, db)
     if ctx is None:
-        return RedirectResponse("/panel/login", status_code=303)
-    tarjeta = ctx.puede("administrar") and alerta_dispositivos.mostrar_tarjeta(ctx.empresa)
-    return _pagina(request, "inicio.html", ctx, db, tarjeta_avisos=tarjeta)
+        return _a_login(request)
+    if not ctx.puede("administrar"):
+        return _pagina(request, "inicio.html", ctx, db)
+    return _pagina(request, "inicio.html", ctx, db,
+                   tarjeta_avisos=alerta_dispositivos.mostrar_tarjeta(ctx.empresa),
+                   plan=None if es_vista_app(request) else mi_plan.tarjeta(db, ctx.empresa),
+                   celulares=_linea_celulares(_filas_dispositivos(db, ctx.empresa)))
+
+
+@router.get("/panel/mas", response_class=HTMLResponse)
+@router.get("/panel/app/mas", response_class=HTMLResponse)
+def pagina_mas(request: Request, db: Session = Depends(get_db)):
+    ctx = sesion_opcional(request, db)
+    if ctx is None:
+        return _a_login(request)
+    return _pagina(request, "mas.html", ctx, db)
+
+
+@router.get("/panel/buscar", response_class=HTMLResponse)
+@router.get("/panel/app/buscar", response_class=HTMLResponse)
+def pagina_buscar(request: Request, db: Session = Depends(get_db)):
+    ctx = sesion_opcional(request, db)
+    if ctx is None:
+        return _a_login(request)
+    return _pagina(request, "buscar.html", ctx, db)
+
+
+@router.get("/panel/avisos", response_class=HTMLResponse)
+@router.get("/panel/app/avisos", response_class=HTMLResponse)
+def pagina_avisos(request: Request, db: Session = Depends(get_db)):
+    ctx = sesion_opcional(request, db)
+    if ctx is None:
+        return _a_login(request)
+    if not ctx.puede("administrar"):
+        return _al_inicio(request)
+    return _pagina(request, "avisos.html", ctx, db, celular=_avisos_wa(ctx.empresa))
+
+
+@router.get("/panel/promocion/{promocion_id}/imagen")
+def imagen_promocion(promocion_id: int, request: Request, db: Session = Depends(get_db)):
+    """Con cualquier sesión del panel, o la de superadmin (para verla en /admin)."""
+    if sesion_opcional(request, db) is None and not superadmin.sesion_valida(request):
+        raise HTTPException(401, "sesion_requerida")
+    p = db.get(Promocion, promocion_id)
+    if p is None or not p.imagen_tipo:
+        raise HTTPException(404, "Sin imagen")
+    return Response(p.imagen, media_type=p.imagen_tipo,
+                    headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/panel/elegir-empresa", response_class=HTMLResponse)
+@router.get("/panel/app/elegir-empresa", response_class=HTMLResponse)
 def pagina_elegir(request: Request, db: Session = Depends(get_db)):
     ctx = sesion_opcional(request, db)
     if ctx is None:
-        return RedirectResponse("/panel/login", status_code=303)
+        return _a_login(request)
     empresas = _empresas_de(db, ctx.usuario.id)
     # zWeb-14: con una sola empresa no hay nada que elegir: directo al Inicio.
     if len(empresas) <= 1:
-        return RedirectResponse("/panel", status_code=303)
+        return _al_inicio(request)
     return _pagina(request, "elegir_empresa.html", ctx, db, empresas=empresas)
 
 
 @router.get("/panel/dispositivos", response_class=HTMLResponse)
+@router.get("/panel/app/dispositivos", response_class=HTMLResponse)
 def pagina_dispositivos(request: Request, db: Session = Depends(get_db)):
     ctx = sesion_opcional(request, db)
     if ctx is None:
-        return RedirectResponse("/panel/login", status_code=303)
+        return _a_login(request)
     if not ctx.puede("administrar"):
-        return RedirectResponse("/panel", status_code=303)
+        return _al_inicio(request)
     return _pagina(request, "dispositivos.html", ctx, db)
 
 
 @router.get("/panel/equipo", response_class=HTMLResponse)
+@router.get("/panel/app/equipo", response_class=HTMLResponse)
 def pagina_equipo(request: Request, db: Session = Depends(get_db)):
     ctx = sesion_opcional(request, db)
     if ctx is None:
-        return RedirectResponse("/panel/login", status_code=303)
+        return _a_login(request)
     if not ctx.puede("administrar"):
-        return RedirectResponse("/panel", status_code=303)
+        return _al_inicio(request)
     return _pagina(request, "equipo.html", ctx, db, roles=[(r, ETIQUETA_ROL[r]) for r in ROLES])
 
 
@@ -841,9 +966,9 @@ def pagina_equipo(request: Request, db: Session = Depends(get_db)):
 def pagina_api_keys(request: Request, db: Session = Depends(get_db)):
     ctx = sesion_opcional(request, db)
     if ctx is None:
-        return RedirectResponse("/panel/login", status_code=303)
+        return _a_login(request)
     if not ctx.puede("administrar"):
-        return RedirectResponse("/panel", status_code=303)
+        return _al_inicio(request)
     return _pagina(request, "api_keys.html", ctx, db)
 
 

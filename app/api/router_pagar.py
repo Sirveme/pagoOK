@@ -105,7 +105,7 @@ def pagina_pagar(request: Request, cambiar: int = 0, db: Session = Depends(get_d
     if ctx is None:
         return RedirectResponse("/panel/login?siguiente=/pagar", status_code=303)
     if not cuenta_empresa.usa_planes(ctx.empresa):
-        return RedirectResponse("/panel", status_code=303)     # cortesía y cuentas sin vencimiento
+        return RedirectResponse("/panel", status_code=303)     # cortesía, contrato y perusistemas
     if not ctx.puede("administrar"):
         return _aviso(request, "Solo el dueño de la cuenta puede elegir el plan.")
     impedimento = cuenta_empresa.motivo_sin_pago(ctx.empresa, ctx.estado_cuenta)

@@ -1,7 +1,7 @@
 {% extends "panel/base.html" %}
-{% block titulo %}Equipo{% endblock %}
+{% block titulo %}Mi equipo{% endblock %}
 {% block contenido %}
-<h1>Equipo</h1>
+<h1>Mi equipo</h1>
 <p class="sub">Las personas que pueden entrar al panel de {{ yo.empresa.nombre }} y lo que puede hacer cada una.</p>
 
 <div class="tarjeta">
@@ -10,7 +10,7 @@
   <select id="rol">
     {% for valor, etiqueta in roles %}<option value="{{ valor }}" {% if valor == 'cajero' %}selected{% endif %}>{{ etiqueta }}</option>{% endfor %}
   </select>
-  <p class="mute" style="margin-top:8px">Cajero: ve y marca pagos. Almacén: solo confirma si un pago existe.
+  <p class="mute" style="margin-top:8px">Cajero: ve los pagos{% if yo.avanzado %} y los marca como usados{% endif %}. Almacén: solo confirma si un pago existe.
      Contador: pagos y reportes. Dueño: todo.</p>
   <button class="btn" onclick="invitar()" {% if yo.solo_lectura %}disabled{% endif %}>Crear enlace de invitación</button>
   <div id="cajaInv" class="oculto">
@@ -23,7 +23,7 @@
 
 <div class="tarjeta">
   <h2>Miembros</h2>
-  <table><thead><tr><th>Nombre</th><th>Celular</th><th>Rol</th><th></th></tr></thead>
+  <table class="apilada"><thead><tr><th>Nombre</th><th>Celular</th><th>Rol</th><th></th></tr></thead>
     <tbody id="tabla"><tr><td colspan="4" class="mute">Cargando…</td></tr></tbody></table>
 </div>
 {% endblock %}
@@ -38,7 +38,7 @@ async function invitar() {
   $("enlace").textContent = r.datos.url;
   $("qr").innerHTML = "";
   if (window.QRCode) new QRCode($("qr"), { text: r.datos.url, width: 200, height: 200,
-                                           colorDark: "#1a0303", colorLight: "#fef3d7" });
+                                           colorDark: "#1A0F2E", colorLight: "#FFF3D6" });
   $("cajaInv").classList.remove("oculto");
 }
 async function quitar(id, nombre) {

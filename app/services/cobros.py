@@ -217,7 +217,7 @@ def _validar(db: Session, orden: OrdenPago, pago: PagoDetectado, via: str, ahora
         raise CobroError("La empresa de esta orden ya no existe.")
     impedimento = cuenta_empresa.motivo_sin_pago(empresa)
     if impedimento:
-        # P. ej. pasó a cortesía o la activaron a mano: sumar días le pondría fecha de fin.
+        # P. ej. pasó a cortesía o a cobro por contrato mientras la orden esperaba.
         raise CobroError(f"No se puede sumar el plan: {impedimento}")
     if pago.empresa_id != empresa_cobro_id() or pago.monto != orden.precio:
         raise CobroError("El pago no es de ese monto o no llegó a la cuenta de cobro.")

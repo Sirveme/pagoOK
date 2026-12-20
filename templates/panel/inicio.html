@@ -1,120 +1,91 @@
 {% extends "panel/base.html" %}
 {% block titulo %}Inicio{% endblock %}
 {% block contenido %}
-<h1>Hola, {{ yo.usuario.nombre }}</h1>
-<p class="sub">{{ yo.empresa.razon_social }} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}</p>
+{% set ve_pagos = 'ver_pagos' in yo.permisos %}
+<h1 class="solo-lector">Inicio</h1>
+{% if plan and plan.urgente %}{% include "panel/_plan.html" %}{% endif %}
 
-{% if yo.usa_planes %}
-<div class="tarjeta">
-  <h2>Tu plan</h2>
-  <p>{% if yo.cuenta.activa_hasta %}{{ yo.cuenta.texto }}
-    {% elif yo.cuenta.estado == 'prueba' %}Prueba gratis: te quedan {{ yo.cuenta.dias_restantes }} día(s).
-    {% elif yo.cuenta.estado == 'vencida' %}{{ yo.cuenta.texto.split('.')[0] }}.
-    {% else %}La cuenta está suspendida.{% endif %}</p>
-  {% if yo.cuenta.estado != 'suspendida' %}<a class="btn" style="text-decoration:none" href="/pagar">{{ 'Renovar' if yo.cuenta.activa_hasta else 'Elegir plan' }}</a>{% endif %}
-  <a class="btn sec" style="text-decoration:none" href="/panel/comprobantes">Mis comprobantes</a>
-</div>
-{% endif %}
-
-{% if tarjeta_avisos %}
-<div class="tarjeta" id="tarjetaAvisos">
-  <h2>¿Quieres que te avisemos por WhatsApp si un celular deja de escuchar pagos?</h2>
-  <p class="mute">Te escribimos al número con el que entras al panel. Puedes cambiarlo cuando quieras en Dispositivos.</p>
-  <button class="btn" onclick="responderAvisos(true)">Sí, avísame</button>
-  <button class="btn sec" onclick="responderAvisos(false)">Ahora no</button>
-  <p class="resultado error" id="errorAvisos"></p>
-</div>
-{% endif %}
-
-<div class="tarjeta">
-  <h2>¿Llegó este pago?</h2>
-  <div class="fila">
-    <div><label for="monto">Monto (S/)</label><input id="monto" inputmode="decimal" placeholder="30.00"></div>
-    <div><label for="hora">Hora aproximada</label><input id="hora" type="datetime-local"></div>
-  </div>
-  <button class="btn" onclick="buscar()">Buscar</button>
-  <div class="resultado" id="resBuscar"></div>
-</div>
-
-{% if 'ver_pagos' in yo.permisos %}
-<div class="tarjeta">
-  <h2>Pagos de hoy</h2>
+{% if ve_pagos %}
+<section class="tarjeta hoy">
+  <h2>Cobrado hoy</h2>
+  <p class="total" id="totalHoy">—</p>
   <p class="mute" id="resumenHoy">Cargando…</p>
-  <table><thead><tr><th>Hora</th><th>Pagador</th><th>Medio</th><th>Monto</th>
-    {% if 'marcar_usado' in yo.permisos %}<th></th>{% endif %}</tr></thead>
-    <tbody id="tablaHoy"></tbody></table>
-</div>
-{% endif %}
-
-{% if 'ver_pagos' in yo.permisos or 'reportes' in yo.permisos %}
-<div class="tarjeta">
-  <h2>Movimientos y reportes</h2>
-  {% if 'ver_pagos' in yo.permisos %}<a class="btn sec" href="/{{ yo.empresa.slug }}/ingresos">Ver ingresos</a>{% endif %}
-  {% if 'reportes' in yo.permisos %}
-    <a class="btn sec" href="/{{ yo.empresa.slug }}/egresos">Ver egresos</a>
-    <a class="btn sec" href="/api/v1/panel/reportes/movimientos.csv">Descargar CSV del mes</a>
-  {% endif %}
-</div>
+</section>
 {% endif %}
 
 {% if 'administrar' in yo.permisos %}
-<div class="tarjeta">
-  <h2>Tus datos</h2>
-  <p class="mute">Descarga una copia de todos los datos de la empresa o elimínalos de PagoOK.</p>
-  <a class="btn sec" href="/panel/eliminar">Descargar o eliminar mis datos</a>
-</div>
+{% if celulares %}
+<a class="celular {{ celulares.color }}" href="{{ yo.base }}/dispositivos">
+  <i></i><span>{{ celulares.texto }}{% if celulares.detalle %}<small>{{ celulares.detalle }}</small>{% endif %}</span>
+  {% if celulares.color != 'verde' %}<u>Arreglar</u>{% endif %}
+</a>
+{% else %}
+<section class="tarjeta destacada plan">
+  <h2>Falta un paso</h2>
+  <p class="plan-estado">Vincula tu celular</p>
+  <p class="mute">El que recibe tus Yape y Plin. Sin él, aquí no aparece ningún pago.</p>
+  <a class="btn ancho" href="{{ yo.base }}/dispositivos">Vincular mi celular</a>
+</section>
 {% endif %}
+{% endif %}
+
+{% if tarjeta_avisos %}
+<section class="tarjeta" id="tarjetaAvisos">
+  <h2>¿Quieres que te avisemos por WhatsApp si un celular deja de escuchar pagos?</h2>
+  <p class="mute">Te escribimos al número con el que entras al panel. Puedes cambiarlo en Más opciones.</p>
+  <div class="dos"><button class="btn" onclick="responder(true)">Sí, avísame</button>
+  <button class="btn sec" onclick="responder(false)">Ahora no</button></div>
+  <p class="resultado error" id="errorAvisos"></p>
+</section>
+{% endif %}
+
+{% if ve_pagos %}
+<section class="tarjeta">
+  <h2>Últimos pagos</h2>
+  <ul class="lista" id="listaHoy"></ul>
+  <a class="enlace-centro" href="{{ yo.base if yo.app else '/' ~ yo.empresa.slug }}/ingresos">Ver todos los pagos</a>
+</section>
+{% endif %}
+
+{% if yo.rol in ('cajero', 'almacen') %}{% include "panel/_buscar.html" %}{% endif %}
+{% if plan and not plan.urgente %}{% include "panel/_plan.html" %}{% endif %}
+<a class="btn whatsapp ancho" href="{{ yo.ayuda }}" target="_blank" rel="noopener">Ayuda por WhatsApp</a>
 {% endblock %}
 
 {% block scripts %}
 <script>
 const PUEDE_VER = {{ 'true' if 'ver_pagos' in yo.permisos else 'false' }};
-const PUEDE_MARCAR = {{ 'true' if ('marcar_usado' in yo.permisos and not yo.solo_lectura) else 'false' }};
+const PUEDE_MARCAR = {{ 'true' if (yo.avanzado and 'marcar_usado' in yo.permisos and not yo.solo_lectura) else 'false' }};
 const $ = id => document.getElementById(id);
-(function () {  // hora actual en el buscador
-  const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-  $("hora").value = d.toISOString().slice(0, 16);
-})();
-function hhmm(iso) { return iso ? iso.slice(11, 16) : "—"; }
 
-async function responderAvisos(si) {
+async function responder(si) {
   const r = await api("/api/v1/panel/avisos", { method: "POST", body: JSON.stringify({ whatsapp: si }) });
   if (!r.ok) { $("errorAvisos").textContent = errorDe(r); return; }
   if (!si) { $("tarjetaAvisos").remove(); return; }
   $("tarjetaAvisos").innerHTML = '<p class="ok">Listo: te avisaremos por WhatsApp al ' + esc(r.datos.avisos_numero) + '.</p>';
 }
-
-async function buscar() {
-  const r = await api("/api/v1/panel/pagos/buscar", { method: "POST",
-    body: JSON.stringify({ monto: $("monto").value, fecha_hora: $("hora").value, ventana_minutos: 30 }) });
-  const caja = $("resBuscar");
-  if (!r.ok) { caja.innerHTML = '<span class="error">' + esc(errorDe(r)) + '</span>'; return; }
-  const d = r.datos;
-  const clase = d.nivel === "alta" ? "ok" : (d.nivel === "media" ? "" : "error");
-  let html = '<p class="' + clase + '"><b>' + esc(d.mensaje) + '</b></p>';
-  if (d.pago) html += '<p>' + esc(d.pago.contraparte || "—") + ' · ' + esc(d.pago.institucion) +
-                      ' · <span class="monto">S/ ' + esc(d.pago.monto) + '</span> · ' + hhmm(d.pago.fecha_hora) + '</p>';
-  if (d.candidatos && d.candidatos.length) html += '<p class="mute">' + d.candidatos.length + ' pagos posibles.</p>';
-  caja.innerHTML = html;
+async function ampliarPrueba() {
+  const r = await api("/api/v1/cuenta/ampliar-prueba", { method: "POST" });
+  alert(r.ok ? "Listo: tu prueba se amplió 15 días." : errorDe(r));
+  location.reload();
 }
-
 async function cargarHoy() {
   if (!PUEDE_VER) return;
   const r = await api("/api/v1/panel/pagos/hoy");
   if (!r.ok) { $("resumenHoy").textContent = errorDe(r); return; }
   // Los pagos de prueba se listan (con etiqueta PRUEBA) pero NO suman al total.
   // Si hay, se aclara aparte para que el "0" no parezca un error.
-  const dePrueba = r.datos.de_prueba || 0;
-  $("resumenHoy").textContent = r.datos.cantidad + " pago(s) · Total S/ " + r.datos.total +
+  const d = r.datos, dePrueba = d.de_prueba || 0;
+  $("totalHoy").textContent = "S/ " + d.total;
+  $("resumenHoy").textContent = d.cantidad + (d.cantidad === 1 ? " pago" : " pagos") +
     (dePrueba ? " · " + dePrueba + " de prueba (no suman)" : "");
-  $("tablaHoy").innerHTML = r.datos.pagos.map(p =>
-    "<tr><td>" + hhmm(p.fecha_hora) + "</td><td>" + esc(p.contraparte || "—") +
-    (p.es_prueba ? " <span class='etiqueta-prueba'>PRUEBA</span>" : "") + "</td><td>" + esc(p.institucion) +
-    "</td><td class='monto'>S/ " + esc(p.monto) + "</td>" +
-    (PUEDE_MARCAR ? "<td>" + (p.es_prueba ? "" : "<button class='btn sec' style='margin:0;padding:5px 10px;font-size:13px' onclick='marcar(" + p.pago_id + ")'>Marcar usado</button>") + "</td>" : "") +
-    "</tr>").join("") || "<tr><td colspan='5' class='mute'>Todavía no hay pagos hoy.</td></tr>";
+  // Simple: los 5 últimos. Avanzado: todos los de hoy, para poder marcarlos.
+  $("listaHoy").innerHTML = (PUEDE_MARCAR ? d.pagos : d.pagos.slice(0, 5)).map(p =>
+    "<li><div><b>" + esc(p.contraparte || "—") + "</b>" + (p.es_prueba ? " <span class='etiqueta-prueba'>PRUEBA</span>" : "") +
+    "<small>" + esc((p.fecha_hora || "").slice(11, 16)) + " · " + esc(p.institucion) + "</small>" +
+    (PUEDE_MARCAR && !p.es_prueba ? "<button class='enlace-boton' onclick='marcar(" + p.pago_id + ")'>Marcar usado</button>" : "") +
+    "</div><span class='monto'>S/ " + esc(p.monto) + "</span></li>").join("") || "<li class='mute'>Todavía no hay pagos hoy.</li>";
 }
-
 async function marcar(id) {
   const ref = prompt("¿Para qué usas este pago? (ej. número de pedido o boleta)");
   if (!ref) return;
@@ -123,5 +94,7 @@ async function marcar(id) {
   alert(r.ok ? "Pago marcado como usado." : errorDe(r));
 }
 cargarHoy();
+// Al volver a esta pestaña, los pagos nuevos ya están.
+document.addEventListener("visibilitychange", () => { if (!document.hidden) cargarHoy(); });
 </script>
 {% endblock %}

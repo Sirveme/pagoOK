@@ -647,11 +647,10 @@ class TestWeb(CobrosBase):
         r = c.get("/pagar")
         self.assertEqual((r.status_code, r.headers["location"]), (303, "/panel"))
         inicio = c.get("/panel").text
-        self.assertNotIn("/pagar", inicio)
-        self.assertNotIn("Tu plan", inicio)
+        self.assertNotIn('href="/pagar"', inicio)
+        self.assertNotIn("Mi plan", inicio)
         r = c.post("/api/v1/pagar/orden", json={"plan": "ok", "titular": "Rosa Quispe", **BOLETA})
         self.assertEqual(r.status_code, 409)
-        self.assertEqual(self.web(self.empresa).get("/pagar").status_code, 303)     # activada a mano
 
     def test_de_punta_a_punta(self):
         c = self.web(self.cliente)
@@ -690,13 +689,13 @@ class TestWeb(CobrosBase):
             r = c.get(f"/pagar/{codigo}/comprobante.pdf")
         self.assertEqual((r.status_code, r.headers["content-type"]), (200, "application/pdf"))
         self.assertIn("BP50-00000001", c.get("/panel/comprobantes").text)
-        self.assertIn("Renovar", c.get("/panel").text)
+        self.assertRegex(c.get("/panel").text, r"Plan OK hasta el \d\d/\d\d")
 
     def test_vencida_puede_entrar_y_pagar(self):
         self.cliente.prueba_fin = self.ahora - timedelta(days=1)
         self.db.commit()
         c = self.web(self.cliente)
-        self.assertIn("Tu prueba terminó.", c.get("/panel").text)
+        self.assertIn("Tu prueba gratis terminó", c.get("/panel").text)
         self.assertEqual(c.get("/pagar").status_code, 200)
         r = c.post("/api/v1/pagar/orden", json={"plan": "flash", "titular": "Rosa Quispe", "cpe_tipo": "ninguno"})
         self.assertEqual(r.status_code, 200, r.text)

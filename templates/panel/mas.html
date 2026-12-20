@@ -1,0 +1,58 @@
+{% extends "panel/base.html" %}
+{% block titulo %}Más opciones{% endblock %}
+{% macro opcion(url, titulo, detalle='') %}
+<a class="opcion" href="{{ url }}"><span><b>{{ titulo }}</b>{% if detalle %}<small>{{ detalle }}</small>{% endif %}</span><i aria-hidden="true">›</i></a>
+{% endmacro %}
+{% block contenido %}
+{% set dueno = 'administrar' in yo.permisos %}
+{% set mov = yo.base if yo.app else '/' ~ yo.empresa.slug %}
+<h1>Más opciones</h1>
+
+<section class="tarjeta">
+  <h2>Mis pagos</h2>
+  {{ opcion(yo.base ~ '/buscar', '¿Llegó este pago?', 'Búscalo por monto y hora') }}
+  {% if 'ver_pagos' in yo.permisos %}{{ opcion(mov ~ '/ingresos', 'Ingresos', 'Por día, semana o mes') }}{% endif %}
+  {% if 'reportes' in yo.permisos %}
+  {{ opcion(mov ~ '/egresos', 'Egresos', 'Lo que pagaste') }}
+  {{ opcion('/api/v1/panel/reportes/movimientos.csv', 'Descargar para Excel', 'Movimientos del mes') }}
+  {% endif %}
+</section>
+
+{% if dueno %}
+<section class="tarjeta">
+  <h2>Mi negocio</h2>
+  {{ opcion(yo.base ~ '/dispositivos', 'Mis celulares', 'Vincular, poner nombre, desactivar') }}
+  {{ opcion(yo.base ~ '/avisos', 'Avisos por WhatsApp', 'Activar o apagar') }}
+  {{ opcion(yo.base ~ '/equipo', 'Mi equipo', 'Dar acceso a otra persona') }}
+  {% if yo.usa_planes %}{{ opcion(yo.base ~ '/comprobantes', 'Mis comprobantes', 'Boletas y facturas de tu plan') }}{% endif %}
+</section>
+{% endif %}
+
+<section class="tarjeta">
+  <h2>Cuenta</h2>
+  {% if yo.varias_empresas %}{{ opcion(yo.base ~ '/elegir-empresa', 'Cambiar de empresa') }}{% endif %}
+  {% if dueno %}{{ opcion(yo.base ~ '/eliminar', 'Descargar o eliminar mis datos') }}{% endif %}
+  <button type="button" class="opcion" onclick="salir()"><span><b>Cerrar sesión</b></span></button>
+</section>
+
+{% if dueno and not yo.app %}
+<section class="tarjeta avanzado">
+  <label class="interruptor">
+    <span><b>Modo avanzado</b><small>Clave API, correo del banco y «Marcar usado». Para quien conecta su propio sistema.</small></span>
+    <input type="checkbox" role="switch" {% if yo.avanzado %}checked{% endif %} onchange="avanzado(this)">
+  </label>
+  {% if yo.avanzado %}
+  {{ opcion(yo.base ~ '/api-keys', 'Clave API', 'Para que tu sistema consulte los pagos') }}
+  {{ opcion(yo.base ~ '/correo', 'Correo del banco', 'Pagos que el celular no avisa') }}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+async function avanzado(el) {
+  const r = await api("/api/v1/panel/avanzado", { method: "POST", body: JSON.stringify({ activo: el.checked }) });
+  if (r.ok) location.reload(); else { el.checked = !el.checked; alert(errorDe(r)); }
+}
+</script>
+{% endblock %}

@@ -53,7 +53,7 @@
 
 <div class="tarjeta">
   <h2>Últimos correos recibidos</h2>
-  <table><thead><tr><th>Fecha</th><th>De</th><th>Asunto</th><th>Estado</th></tr></thead>
+  <table class="apilada"><thead><tr><th>Fecha</th><th>De</th><th>Asunto</th><th>Estado</th></tr></thead>
     <tbody>
     {% for c in estado.correos %}
       <tr><td>{{ (c.fecha or '')[:16] | replace('T', ' ') }}</td><td>{{ c.remitente or '—' }}</td>

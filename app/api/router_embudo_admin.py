@@ -140,6 +140,8 @@ _NAV = """
       <a class="boton" href="/admin/testers-metricas">Métricas</a>
       <a class="boton" href="/admin/avisos">Avisos</a>
       """ + BOTON_COBROS + """
+      <a class="boton" href="/admin/cuentas">Cuentas</a>
+      <a class="boton" href="/admin/promociones">Promociones</a>
       <a class="boton" href="/admin/consultas-ia">IA</a>
       <a class="boton" href="/admin/dispositivos/estado">Estado</a>
       <a class="salir" href="/admin/salir">Salir</a>"""

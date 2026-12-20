@@ -3,73 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#160C26">
   <title>{% block titulo %}Panel{% endblock %} · PagoOK</title>
-  <link rel="stylesheet" href="/static/panel/panel.css">
+  <link rel="icon" href="/static/img/pagook-icon-192.png">
+  <link rel="preload" href="/static/pagar/fuentes/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/panel/panel.css?v=25">
 </head>
-<body>
+<body{% if yo %} class="con-menu"{% endif %}>
 {% if yo %}
+{% set ruta = request.url.path %}
 <header class="cabecera">
-  <div>
-    <div class="logo">pago<span class="ok">OK</span></div>
-    <div class="empresa">{{ yo.empresa.nombre }} · {{ yo.rol_etiqueta }}</div>
-  </div>
-  <nav class="nav">
-    <a href="/panel" class="{% if request.url.path == '/panel' %}activo{% endif %}">Inicio</a>
-    {% if 'administrar' in yo.permisos %}
-    <a href="/panel/dispositivos" class="{% if 'dispositivos' in request.url.path %}activo{% endif %}">Dispositivos</a>
-    <a href="/panel/equipo" class="{% if 'equipo' in request.url.path %}activo{% endif %}">Equipo</a>
-    <a href="/panel/correo" class="{% if '/panel/correo' in request.url.path %}activo{% endif %}">Correo del banco</a>
-    <a href="/panel/api-keys" class="{% if 'api-keys' in request.url.path %}activo{% endif %}">Clave API</a>
-    {% endif %}
-    {% if yo.varias_empresas %}<a href="/panel/elegir-empresa">Cambiar empresa</a>{% endif %}
-    <button type="button" onclick="salir()">Salir</button>
+  <a class="marca" href="{{ yo.base }}" aria-label="PagoOK: ir al inicio"><span class="logo-ok">OK</span></a>
+  <div class="quien"><b>{{ yo.empresa.nombre }}</b><span>{{ yo.usuario.nombre }}{% if yo.rol != 'dueno' %} · {{ yo.rol_etiqueta }}{% endif %}</span></div>
+  <nav class="menu" aria-label="Menú">
+    <a href="{{ yo.base }}"{% if ruta == yo.base %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Inicio</a>
+    {% if yo.puede_pagar %}<a href="/pagar" class="pagar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v11H4zM4 11h16M8 15h3"/></svg>Pagar</a>{% endif %}
+    <a href="{{ yo.ayuda }}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 1 3.5 6.6L4 20l1.2-3.6A8 8 0 0 1 4 12z"/></svg>Ayuda</a>
+    <a href="{{ yo.base }}/mas"{% if ruta == yo.base ~ '/mas' %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>Más opciones</a>
   </nav>
 </header>
-<div class="cont">
-  {% if yo.cuenta.estado == 'prueba' %}
-  <div class="aviso prueba">
-    Estás en periodo de prueba: te quedan <b>{{ yo.cuenta.dias_restantes }}</b> día(s).
-    {% if yo.cuenta.puede_ampliar and 'administrar' in yo.permisos %}
-      <button class="btn sec" style="margin:0 0 0 8px;padding:6px 12px" onclick="ampliarPrueba()">Ampliar 15 días</button>
-    {% endif %}
-  </div>
-  {% elif yo.cuenta.estado in ('vencida', 'suspendida') %}
+<main class="cont">
+  {% if yo.solo_lectura and not plan %}
   <div class="aviso vencida">
-    {% if yo.cuenta.estado == 'vencida' %}{{ yo.cuenta.texto.split('.')[0] }}.{% else %}La cuenta está suspendida.{% endif %}
-    El panel está en <b>solo lectura</b>. Tus pagos se siguen guardando;
-    {% if yo.cuenta.estado == 'vencida' and yo.usa_planes %}<a href="/pagar">elige un plan</a> para seguir.
-    {% elif yo.cuenta.estado == 'vencida' %}el dueño de la cuenta puede elegir un plan.
-    {% else %}escríbenos para revisar tu cuenta.{% endif %}
+    {% if yo.app %}{% elif yo.cuenta.estado == 'vencida' %}{{ yo.cuenta.texto.split('.')[0] }}.{% else %}La cuenta está suspendida.{% endif %}
+    El panel está en <b>solo lectura</b>. Tus pagos se siguen guardando.
+    {% if yo.puede_pagar %}<a href="/pagar">Elige un plan</a> para seguir.
+    {% elif yo.app or yo.usa_planes or yo.cuenta.estado == 'suspendida' %}Escríbenos por Ayuda para revisar tu cuenta.
+    {% else %}El dueño de la cuenta puede elegir un plan.{% endif %}
   </div>
   {% endif %}
+  {% if ruta not in (yo.base, yo.base ~ '/mas', yo.base ~ '/elegir-empresa') %}<a class="volver" href="{{ yo.base }}/mas">← Volver</a>{% endif %}
   {% block contenido %}{% endblock %}
-</div>
+</main>
 {% else %}
-<div class="cont">{% block publico %}{% endblock %}</div>
+<main class="cont">{% block publico %}{% endblock %}</main>
 {% endif %}
 <script>
+const BASE = {{ (yo.base if yo else '/panel') | tojson }}, LOGIN = "/panel/login" + (BASE === "/panel" ? "" : "?siguiente=" + BASE);
 async function api(url, opciones) {
   const o = Object.assign({ headers: { "Content-Type": "application/json" }, credentials: "same-origin" }, opciones || {});
   const r = await fetch(url, o);
   let datos = {};
   try { datos = await r.json(); } catch (e) {}
-  if (r.status === 401) { location.href = "/panel/login"; }
+  if (r.status === 401) { location.href = LOGIN; }
   return { ok: r.ok, status: r.status, datos };
 }
 function esc(s) { return s == null ? "" : String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function errorDe(r) {
   const d = r.datos && r.datos.detail;
-  if (r.status === 402) return "Tu cuenta está en solo lectura (tu prueba o tu plan terminó).";
+  if (r.status === 402) return BASE === "/panel" ? "Tu cuenta está en solo lectura (tu prueba o tu plan terminó)." : "Tu cuenta está en solo lectura. Escríbenos por Ayuda.";
   if (r.status === 403) return "No tienes permiso para esta acción.";
   if (r.status === 503) return "El envío de códigos por WhatsApp no está disponible. Avísanos.";
   return typeof d === "string" ? d : "Ocurrió un error. Inténtalo de nuevo.";
 }
-async function salir() { await api("/panel/logout", { method: "POST" }); location.href = "/panel/login"; }
-async function ampliarPrueba() {
-  const r = await api("/api/v1/cuenta/ampliar-prueba", { method: "POST" });
-  alert(r.ok ? "Listo: tu prueba se amplió 15 días." : errorDe(r));
-  location.reload();
-}
+async function salir() { await api("/panel/logout", { method: "POST" }); location.href = LOGIN; }
 </script>
 {% block scripts %}{% endblock %}
 </body>
