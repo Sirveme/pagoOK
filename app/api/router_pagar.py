@@ -137,7 +137,7 @@ def pagina_pagar(request: Request, cambiar: int = 0, db: Session = Depends(get_d
         else (codigos[0] if codigos else ""),
         "le_quedan_dias": bool(cuenta.get("activa_hasta") or cuenta["dias_restantes"]),
         "escenas": vitrina_pagar.escenas(), "testimonio": vitrina_pagar.testimonio(),
-        "negocios": vitrina_pagar.prueba_social(db),
+        "negocios": vitrina_pagar.prueba_social(db), "insignia": vitrina_pagar.insignia(db),
     }, headers=SIN_CACHE)
 
 

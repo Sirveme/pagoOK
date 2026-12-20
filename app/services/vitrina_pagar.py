@@ -18,7 +18,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.admin.models import Empresa
-from app.api.models_cobro import OrdenPago, PlanPagook
+from app.api.models_cobro import PAGADA, OrdenPago, PlanPagook
 from app.api.models_multiempresa import Membresia, Usuario
 from app.services import cobros, cuenta_empresa
 from app.services.embudo_testers import celulares_prueba
@@ -29,6 +29,7 @@ logger = logging.getLogger("pagook")
 CARPETA = Path("static/pagar")
 PLAN_DESTACADO = "ok"
 MIN_NEGOCIOS = 10                       # con menos, la prueba social no se muestra
+MIN_VENTAS_MAS_ELEGIDO = 20             # ventas reales del Plan OK para decir «el más elegido»
 ESCENAS = (
     ("mototaxi", "Yape, 8 soles, de Luis Pérez"),
     ("taxi", "Plin, 15 soles, de María Torres"),
@@ -100,11 +101,10 @@ def testimonio() -> dict | None:
 # Prueba social
 # =============================================================
 
-def negocios_activos(db: Session, ahora: datetime | None = None) -> int:
-    """Empresas con plan pagado o prueba vigentes. No cuentan: cortesía, las
-    activadas a mano, demo y revisión, los números de CELULARES_PRUEBA ni las
-    empresas de Duilio (las que tienen el mismo dueño que perusistemas)."""
-    ahora = ahora or datetime.now(timezone.utc)
+def _es_cliente_real() -> tuple:
+    """Filtros sobre Empresa. Quedan fuera: cortesía, demo y revisión, los
+    números de CELULARES_PRUEBA y las empresas de Duilio (las que tienen el
+    mismo dueño que perusistemas)."""
     duenos_principal = (
         select(Membresia.usuario_id).join(Empresa, Empresa.id == Membresia.empresa_id)
         .where(Membresia.rol == "dueno", func.lower(Empresa.slug) == cuenta_empresa.SLUG_PRINCIPAL))
@@ -112,19 +112,42 @@ def negocios_activos(db: Session, ahora: datetime | None = None) -> int:
         select(Membresia.empresa_id).join(Usuario, Usuario.id == Membresia.usuario_id)
         .where(Membresia.rol == "dueno",
                or_(Usuario.id.in_(duenos_principal), Usuario.celular.in_([f"+{c}" for c in celulares_prueba()]))))
+    return (Empresa.estado_cuenta != cuenta_empresa.CORTESIA,
+            Empresa.es_cuenta_revision == False,  # noqa: E712
+            func.lower(Empresa.slug).notin_(slugs_excluidos()),
+            Empresa.id.notin_(propias))
+
+
+def negocios_activos(db: Session, ahora: datetime | None = None) -> int:
+    """Empresas reales con plan pagado o prueba vigentes (las activadas a mano
+    no tienen plan pagado: no cuentan)."""
+    ahora = ahora or datetime.now(timezone.utc)
     return db.query(func.count(Empresa.id)).filter(
         or_(and_(Empresa.estado_cuenta == cuenta_empresa.PRUEBA, Empresa.prueba_fin > ahora),
             and_(Empresa.estado_cuenta == cuenta_empresa.ACTIVA, Empresa.plan_hasta > ahora)),
         Empresa.activa == True,  # noqa: E712
-        Empresa.es_cuenta_revision == False,  # noqa: E712
-        func.lower(Empresa.slug).notin_(slugs_excluidos()),
-        Empresa.id.notin_(propias),
+        *_es_cliente_real(),
     ).scalar()
 
 
 def prueba_social(db: Session) -> int | None:
     n = negocios_activos(db)
     return n if n >= MIN_NEGOCIOS else None
+
+
+def insignia(db: Session) -> str:
+    """La del Plan OK. «EL MÁS ELEGIDO» solo si es verdad: más ventas pagadas
+    que cualquier otro plan (un empate no basta) y al menos
+    MIN_VENTAS_MAS_ELEGIDO. Las de empresas ya eliminadas no cuentan: no se
+    puede saber de quién eran."""
+    ventas = dict(
+        db.query(OrdenPago.plan_codigo, func.count(OrdenPago.id))
+        .join(Empresa, Empresa.id == OrdenPago.empresa_id)
+        .filter(OrdenPago.estado == PAGADA, *_es_cliente_real())
+        .group_by(OrdenPago.plan_codigo).all())
+    ok = ventas.pop(PLAN_DESTACADO, 0)
+    gana = ok >= MIN_VENTAS_MAS_ELEGIDO and ok > max(ventas.values(), default=0)
+    return "★ EL MÁS ELEGIDO" if gana else "★ RECOMENDADO"
 
 
 # =============================================================

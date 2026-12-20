@@ -774,7 +774,7 @@ class TestVitrina(CobrosBase):
     def test_textos_de_los_planes(self):
         paso1 = self.paso1()
         for t in ("1 semana", "1 mes", "✓ No pagues S/ 8, ahórrate S/ 3", "1 año", "✓ Te ahorras 2 meses",
-                  "★ EL MÁS ELEGIDO", "Quiero mi Plan OK →", "Se activa apenas llega tu pago", "Boleta electrónica",
+                  "★ RECOMENDADO", "Quiero mi Plan OK →", "Se activa apenas llega tu pago", "Boleta electrónica",
                   "Sin contratos", "Tus datos protegidos"):
             self.assertIn(t, paso1)
         visible = re.sub(r"<[^>]*>", " ", paso1)            # data-texto lo usan los pasos 2 y 3
@@ -853,6 +853,31 @@ class TestVitrina(CobrosBase):
             nueva(i)
         with mock.patch.dict(os.environ, {"CELULARES_PRUEBA": "51999888777"}):
             self.assertIn("10 negocios ya cobran con PagoOK", self.paso1())
+
+    def test_el_mas_elegido_solo_si_es_verdad(self):
+        def ventas(empresa, plan, n, estado="pagada"):
+            for _ in range(n):
+                self.num = getattr(self, "num", 1000) + 1
+                self.db.add(OrdenPago(codigo=f"PK-{self.num}", empresa_id=empresa.id if empresa else None, plan_codigo=plan,
+                                      plan_nombre=plan, precio=Decimal("5.00"), dias=30, estado=estado, cpe_tipo="boleta",
+                                      creada_en=self.ahora, busqueda_desde=self.ahora, vence_en=self.ahora))
+            self.db.commit()
+        dice = lambda: vitrina_pagar.insignia(self.db)       # noqa: E731
+        principal = self._empresa("perusistemas", "Peru Sistemas", "+51955555555")
+        mia = self._empresa("mia", "Mía", "+51966666666")
+        self.db.query(Membresia).filter_by(empresa_id=mia.id).update({"usuario_id": self._usuario(principal).id})
+        familia = self._empresa("familia", "Familia", "+51977777777")
+        cuenta_empresa.dar_cortesia(familia)
+        for e in (principal, mia, familia, None):            # ninguna de estas cuenta
+            ventas(e, "ok", 25)
+        ventas(self.cliente, "ok", 25, estado="vencida")
+        ventas(self.cliente, "ok", 19)
+        self.assertEqual(dice(), "★ RECOMENDADO")
+        ventas(self.cliente, "ok", 1)                        # 20
+        self.assertEqual(dice(), "★ EL MÁS ELEGIDO")
+        self.assertIn("★ EL MÁS ELEGIDO", self.paso1())
+        ventas(self.cliente, "flash", 20)                    # empate
+        self.assertEqual(dice(), "★ RECOMENDADO")
 
     def test_primer_nombre(self):
         o = self.orden(cpe_nombre="MARÍA Torres Ruiz")

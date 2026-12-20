@@ -42,7 +42,7 @@
         <input type="radio" name="plan" value="{{ p.codigo }}" data-exige="{{ 1 if p.exige_comprobante else 0 }}"
                data-nombre="{{ p.nombre }}" data-texto="Plan {{ p.nombre }} · {{ p.dias }} días · {{ p.precio | soles }}"
                {% if p.codigo == plan_elegido %}checked{% endif %}>
-        {% if p.codigo == 'ok' %}<span class="insignia">★ EL MÁS ELEGIDO</span>{% endif %}
+        {% if p.codigo == 'ok' %}<span class="insignia">{{ insignia }}</span>{% endif %}
         <span class="plan-nombre">Plan {{ p.nombre }}</span>
         <span class="plan-detalle">{{ p.duracion }}{% if p.ahorro %} · <span class="ahorro">✓ {{ p.ahorro | replace('S/ ', 'S/&nbsp;' | safe) | replace(' mes', '&nbsp;mes' | safe) }}</span>{% endif %}</span>
         <span class="plan-precio">{{ p.precio | soles }}</span>
