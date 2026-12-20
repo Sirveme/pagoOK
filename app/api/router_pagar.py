@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 from app.admin.db import get_db
 from app.api.deps_empresa import SesionCtx, requiere, sesion_opcional
 from app.api.models_cobro import ABIERTAS, ESPERANDO, PAGADA, POR_CONFIRMAR, OrdenPago
-from app.services import cobros, comprobantes_planes, cuenta_empresa, facturalo, ruc_club
+from app.services import cobros, comprobantes_planes, cuenta_empresa, facturalo, ruc_club, vitrina_pagar
 
 router = APIRouter(tags=["pagar"])
 templates = Jinja2Templates(directory="templates")
@@ -69,21 +69,24 @@ def _orden_propia(db: Session, codigo: str, ctx: SesionCtx) -> OrdenPago:
     return orden
 
 
-def _datos_estado(orden: OrdenPago, propia: bool) -> dict:
+def _datos_estado(db: Session, orden: OrdenPago, propia: bool) -> dict:
     """Lo que muestra el fragmento. `clave` cambia solo si cambia lo que se ve:
     así el refresco no borra lo que el cliente está escribiendo."""
     sin_encontrar = (orden.estado == ESPERANDO and datetime.now(timezone.utc)
                      >= cuenta_empresa._aware(orden.busqueda_desde) + cobros.VENTANA)
     cpe_listo = orden.cpe_estado == comprobantes_planes.EMITIDO
+    # La respuesta de SUNAT llega unos minutos después de la boleta.
+    sunat_espera = cpe_listo and orden.cpe_sunat not in comprobantes_planes.SUNAT_FINAL
+    validado = vitrina_pagar.datos_validado(db, orden) if propia and orden.estado == PAGADA else None
     return {
         "orden": orden, "propia": propia, "sin_encontrar": sin_encontrar,
         "abierta": orden.estado in ABIERTAS, "por_confirmar": orden.estado == POR_CONFIRMAR,
         "pagada": orden.estado == PAGADA, "cpe_listo": cpe_listo,
         "cpe_espera": orden.estado == PAGADA and orden.cpe_estado in ("pendiente", "emitiendo"),
         "quedan_codigos": orden.intentos_codigo < cobros.MAX_INTENTOS_CODIGO,
-        "cobro": cobros.datos_cobro(),
+        "cobro": cobros.datos_cobro(), "sunat_espera": sunat_espera, "validado": validado,
         "clave": f"{orden.estado}-{int(sin_encontrar)}-{int(cpe_listo)}-{int(bool(orden.revision_pedida_en))}"
-                 f"-{orden.intentos_codigo}",
+                 f"-{orden.intentos_codigo}" + (f"-{orden.cpe_sunat}" if cpe_listo else ""),
     }
 
 
@@ -125,13 +128,16 @@ def pagina_pagar(request: Request, cambiar: int = 0, db: Session = Depends(get_d
         "nombre": con_cpe.cpe_nombre if con_cpe else "",
         "direccion": (con_cpe.cpe_direccion if con_cpe else None) or "",
     }
-    planes = cobros.planes(db)
-    codigos = [p.codigo for p in planes]
-    preferido = ultima.plan_codigo if ultima else "ok"
+    planes = vitrina_pagar.tarjetas(cobros.planes(db))
+    codigos = [p["codigo"] for p in planes]
+    cuenta = cuenta_empresa.info_cuenta(db, ctx.empresa)
     return templates.TemplateResponse("pagar/elegir.html", {
         "request": request, "planes": planes, "previo": previo,
-        "plan_previo": preferido if preferido in codigos else (codigos[0] if codigos else ""),
-        "cuenta": cuenta_empresa.info_cuenta(db, ctx.empresa),
+        "plan_elegido": vitrina_pagar.PLAN_DESTACADO if vitrina_pagar.PLAN_DESTACADO in codigos
+        else (codigos[0] if codigos else ""),
+        "le_quedan_dias": bool(cuenta.get("activa_hasta") or cuenta["dias_restantes"]),
+        "escenas": vitrina_pagar.escenas(), "testimonio": vitrina_pagar.testimonio(),
+        "negocios": vitrina_pagar.prueba_social(db),
     }, headers=SIN_CACHE)
 
 
@@ -143,7 +149,7 @@ def pagina_orden(codigo: str, request: Request, db: Session = Depends(get_db)):
     propia = _es_de(sesion_opcional(request, db), orden)
     if propia:
         orden = cobros.evaluar(db, orden.id)
-    return templates.TemplateResponse("pagar/orden.html", {"request": request, **_datos_estado(orden, propia)},
+    return templates.TemplateResponse("pagar/orden.html", {"request": request, **_datos_estado(db, orden, propia)},
                                       headers=SIN_CACHE)
 
 
@@ -155,7 +161,7 @@ def fragmento_estado(codigo: str, request: Request, visto: str = "", db: Session
     propia = _es_de(sesion_opcional(request, db), orden)
     if propia:      # sin sesión solo se lee: la búsqueda la hace el hilo de fondo
         orden = cobros.evaluar(db, orden.id)
-    datos = _datos_estado(orden, propia)
+    datos = _datos_estado(db, orden, propia)
     if visto == datos["clave"]:
         return Response(status_code=204, headers=SIN_CACHE)
     return templates.TemplateResponse("pagar/_estado.html", {"request": request, **datos}, headers=SIN_CACHE)

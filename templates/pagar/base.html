@@ -5,18 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <meta name="referrer" content="same-origin">
+  <meta name="theme-color" content="#160C26">
   <title>{% block titulo %}Tu plan{% endblock %} · PagoOK</title>
-  <link rel="stylesheet" href="/static/panel/panel.css">
-  <link rel="stylesheet" href="/static/pagar/pagar.css">
+  <link rel="icon" href="/static/img/pagook-icon-192.png">
+  <link rel="preload" href="/static/pagar/fuentes/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/pagar/pagar.css?v=24">
   {% block cabeza %}{% endblock %}
 </head>
 <body>
 <header class="cabecera">
-  <a class="logo" href="/panel" style="color:inherit;text-decoration:none">pago<span class="ok">OK</span></a>
+  <a class="logo" href="/panel" aria-label="PagoOK: ir a mi panel"><span class="logo-ok">OK</span><span class="logo-texto">PAGO OK</span></a>
+  {% block cabecera %}{% endblock %}
 </header>
-<main class="cont angosto">{% block contenido %}{% endblock %}</main>
+<main class="cont">{% block contenido %}{% endblock %}</main>
 <script>
 const $ = id => document.getElementById(id);
+const sinMovimiento = matchMedia("(prefers-reduced-motion: reduce)");
 async function pedir(url, cuerpo) {
   let r, datos = {};
   try {

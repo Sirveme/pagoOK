@@ -1,10 +1,11 @@
 {% extends "pagar/base.html" %}
 {% block titulo %}Orden {{ orden.codigo }}{% endblock %}
 {% block cabeza %}<script src="https://unpkg.com/htmx.org@2.0.3" defer></script>{% endblock %}
+{% block cabecera %}<span class="paso-cabecera">Orden {{ orden.codigo }}</span>{% endblock %}
 {% block contenido %}
-<p class="paso">Orden {{ orden.codigo }}</p>
-<h1>Plan {{ orden.plan_nombre }} · {{ orden.dias }} días · {{ orden.precio | soles }}</h1>
+<div class="angosto">
 {% include "pagar/_estado.html" %}
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -19,5 +20,33 @@ async function accion(nombre, cuerpo) {
 async function copiar(boton, texto) {
   try { await navigator.clipboard.writeText(texto); boton.textContent = "Copiado"; } catch (e) { boton.textContent = texto; }
 }
+
+// Confeti y sello: una sola vez por orden, aunque la página se recargue o el
+// fragmento se actualice cuando llega la boleta o la respuesta de SUNAT.
+const COLORES = ["#FF2E88", "#FFC21A", "#2ED8E8", "#3DF58C"];
+const CLAVE_FIESTA = "pagook-fiesta-{{ orden.codigo }}";
+let celebrado = false;
+function celebrar() {
+  if (celebrado || !document.querySelector(".validado")) return;
+  celebrado = true;
+  try { if (localStorage.getItem(CLAVE_FIESTA)) return; localStorage.setItem(CLAVE_FIESTA, "1"); } catch (e) { /* sin almacenamiento */ }
+  if (sinMovimiento.matches) return;
+  document.querySelector(".sello").classList.add("estampa");
+  const caja = document.createElement("div");
+  caja.className = "confeti";
+  caja.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 70; i++) {
+    const p = document.createElement("i"), redondo = i % 3 === 0, lado = 7 + Math.random() * 6;
+    p.style.cssText = `left:${Math.random() * 100}%;width:${lado}px;height:${redondo ? lado : lado * 1.7}px;` +
+      `border-radius:${redondo ? "50%" : "2px"};background:${COLORES[i % 4]};` +
+      `animation-duration:${2.4 + Math.random() * 1.8}s;animation-delay:${Math.random() * .7}s;` +
+      `--deriva:${Math.round(Math.random() * 160 - 80)}px;--giro:${Math.round(360 + Math.random() * 720)}deg`;
+    caja.append(p);
+  }
+  document.body.append(caja);
+  setTimeout(() => caja.remove(), 5500);
+}
+celebrar();
+document.addEventListener("htmx:afterSettle", celebrar);
 </script>
 {% endblock %}

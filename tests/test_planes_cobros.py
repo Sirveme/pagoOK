@@ -5,6 +5,8 @@ Ejecutar:  python -m unittest tests.test_planes_cobros
 """
 import json
 import os
+import re
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -26,7 +28,9 @@ from app.api.models_pago_uso import PagoUso
 from app.api.models_webhook import Dispositivo, PagoDetectado
 from app.api.parser import parsear
 from app.main import app
-from app.services import cobros, comprobantes_planes as cpe, conciliacion, cuenta_empresa, eliminacion, facturalo, ruc_club
+from app.services import (
+    cobros, comprobantes_planes as cpe, conciliacion, cuenta_empresa, eliminacion, facturalo, ruc_club, vitrina_pagar,
+)
 
 VARIABLES = {"PAGOOK_EMPRESA_COBRO_ID": "1", "PAGOOK_COBRO_YAPE": "900 111 222", "PAGOOK_COBRO_PLIN": "900111333",
              "PAGOOK_COBRO_TITULAR": "PERU SISTEMAS PRO EIRL", "CLUB_RUC_API_KEY": "", "FACTURALO_API_KEY": "k",
@@ -659,13 +663,20 @@ class TestWeb(CobrosBase):
 
         self.pago(recibido_en=datetime.now(timezone.utc).replace(tzinfo=None))
         r = c.get(f"/pagar/{codigo}/estado?visto=esperando-0-0-0-0")
-        self.assertIn("Tu pago fue validado.", r.text)
-        self.assertRegex(r.text, r"Tu plan OK está activo hasta el \d\d/\d\d/\d{4}\.")
+        self.assertIn('aria-label="Pago validado"', r.text)
+        self.assertRegex(r.text, r"Tu Plan OK está activo hasta el <b>\d\d/\d\d/\d{4}</b>\. Ya puedes cobrar tranquilo\.")
         self.assertIn("every 5s", r.text)                    # sigue hasta que salga la boleta
         cpe.ciclo(self.db)
         r = c.get(f"/pagar/{codigo}/estado")
         self.assertIn("BP50-00000001", r.text)
         self.assertNotIn("every 5s", r.text)
+        self.assertIn("En camino a SUNAT · S/ 5.00", r.text)
+        self.assertIn("every 30s", r.text)                   # más lento, hasta que responda SUNAT
+        self.db.query(OrdenPago).filter_by(codigo=codigo).update({"cpe_sunat": "aceptado"})
+        self.db.commit()
+        r = c.get(f"/pagar/{codigo}/estado?visto=pagada-0-1-0-0-encolado")
+        self.assertIn("Aceptada por SUNAT · S/ 5.00", r.text)
+        self.assertNotIn("hx-get", r.text)
         with mock.patch.object(facturalo, "pdf", return_value=b"%PDF-1.4"):
             r = c.get(f"/pagar/{codigo}/comprobante.pdf")
         self.assertEqual((r.status_code, r.headers["content-type"]), (200, "application/pdf"))
@@ -740,6 +751,117 @@ class TestWeb(CobrosBase):
                                       json=LATIDO).json()["cuenta"]
         self.assertIn("Tu plan está activo hasta el", cuenta["texto"])
         self.assertNotIn("S/", str(cuenta))
+
+
+class TestVitrina(CobrosBase):
+    """zWeb-24: lo que se ve en /pagar."""
+    def setUp(self):
+        super().setUp()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.carpeta = Path(self._tmp.name)
+        self._carpeta = mock.patch.object(vitrina_pagar, "CARPETA", self.carpeta)
+        self._carpeta.start()
+
+    def tearDown(self):
+        self._carpeta.stop()
+        self._tmp.cleanup()
+        super().tearDown()
+
+    def paso1(self):
+        pagina = self.web(self.cliente).get("/pagar").text
+        return pagina.split('id="paso1"')[1].split('id="paso2"')[0].replace("&nbsp;", " ")
+
+    def test_textos_de_los_planes(self):
+        paso1 = self.paso1()
+        for t in ("1 semana", "1 mes", "✓ No pagues S/ 8, ahórrate S/ 3", "1 año", "✓ Te ahorras 2 meses",
+                  "★ EL MÁS ELEGIDO", "Quiero mi Plan OK →", "Se activa apenas llega tu pago", "Boleta electrónica",
+                  "Sin contratos", "Tus datos protegidos"):
+            self.assertIn(t, paso1)
+        visible = re.sub(r"<[^>]*>", " ", paso1)            # data-texto lo usan los pasos 2 y 3
+        self.assertNotRegex(visible, r"\b(7|30|365) días|para probar")
+
+    def test_el_ahorro_sale_de_los_precios(self):
+        self.db.get(PlanPagook, "ok").precio = Decimal("6.50")
+        self.db.commit()
+        paso1 = self.paso1()
+        self.assertIn("No pagues S/ 8, ahórrate S/ 1.50", paso1)
+        self.assertIn("Te ahorras 4 meses", paso1)
+        self.db.get(PlanPagook, "ok").precio = Decimal("9.00")
+        self.db.commit()
+        self.assertNotIn("No pagues", self.paso1())
+
+    def test_ok_elegido_aunque_antes_compro_flash(self):
+        o = self.orden(plan="flash")
+        self.pago(monto="2.00")
+        self.evaluar(o)
+        c = self.web(self.cliente)
+        pagina = c.get(f"/pagar/{o.codigo}").text
+        self.assertIn('class="mejora" href="/pagar"', pagina)
+        self.assertIn("Pasa a Plan OK · 1 mes por S/ 5 · se suma a tus días", pagina)
+        self.assertRegex(self.paso1(), r'value="ok"[^>]*\bchecked')
+
+    def test_sin_archivos_hay_recuadro_y_no_hay_boton_de_audio(self):
+        paso1 = self.paso1()
+        for t in ("Foto: mototaxi", "Foto: taxi", "Foto: bodega"):
+            self.assertIn(t, paso1)
+        for t in ("Escucha cómo suena", 'class="testimonio"', "<img"):
+            self.assertNotIn(t, paso1)
+
+    def test_con_archivos(self):
+        for n in ("escena-taxi.jpg", "escena-bodega.jpg", "escena-bodega.webp", "audio-taxi.mp3"):
+            (self.carpeta / n).write_bytes(b"x")
+        (self.carpeta / "testimonio.json").write_text(json.dumps(
+            {"frase": "Frase <b>", "nombre": "Ana", "rubro": "Bodega", "distrito": "Punchana", "foto": "../no-existe.jpg"}),
+            encoding="utf-8")
+        paso1 = self.paso1()
+        self.assertIn('src="/static/pagar/escena-taxi.jpg"', paso1)
+        self.assertIn('src="/static/pagar/escena-bodega.webp"', paso1)
+        self.assertIn("Foto: mototaxi", paso1)
+        self.assertEqual(paso1.count('class="escucha"'), 1)
+        self.assertIn("Ana · Bodega, Punchana", paso1)
+        self.assertIn("Frase &lt;b&gt;", paso1)
+        for malo in ("{", "[]", '{"frase": "Sin nombre"}'):
+            (self.carpeta / "testimonio.json").write_text(malo, encoding="utf-8")
+            self.assertIsNone(vitrina_pagar.testimonio())
+
+    def test_prueba_social_solo_cuenta_negocios_reales(self):
+        contar = lambda: vitrina_pagar.negocios_activos(self.db, self.ahora)     # noqa: E731
+        self.assertEqual(contar(), 1)                        # la cliente; la 1 está activada a mano
+        def nueva(i, celular=None, **kw):
+            e = self._empresa(f"n{i}", f"N{i}", celular or f"+5194000{i:04d}")
+            cuenta_empresa.iniciar_prueba(e, self.ahora)
+            for k, v in kw.items():
+                setattr(e, k, v)
+            self.db.commit()
+            return e
+        nueva(1, estado_cuenta="activa", plan_hasta=self.ahora + timedelta(days=5))
+        self.assertEqual(contar(), 2)
+        nueva(2, prueba_fin=self.ahora - timedelta(days=1))
+        nueva(3, estado_cuenta="activa", plan_hasta=self.ahora - timedelta(days=1))
+        nueva(4, es_cuenta_revision=True)
+        nueva(5, slug="demo-revision")
+        cuenta_empresa.dar_cortesia(nueva(6))
+        principal = nueva(7, slug="perusistemas")
+        duilio = nueva(8)
+        self.db.query(Membresia).filter_by(empresa_id=duilio.id).update({"usuario_id": self._usuario(principal).id})
+        nueva(9, celular="+51999888777")
+        self.db.commit()
+        with mock.patch.dict(os.environ, {"CELULARES_PRUEBA": "51999888777"}):
+            self.assertEqual(contar(), 2)
+        self.assertNotIn("negocios ya cobran", self.paso1())
+        for i in range(20, 28):
+            nueva(i)
+        with mock.patch.dict(os.environ, {"CELULARES_PRUEBA": "51999888777"}):
+            self.assertIn("10 negocios ya cobran con PagoOK", self.paso1())
+
+    def test_primer_nombre(self):
+        o = self.orden(cpe_nombre="MARÍA Torres Ruiz")
+        self._usuario(self.cliente).nombre = "rosa quispe"
+        self.db.commit()
+        self.assertEqual(vitrina_pagar.primer_nombre(self.db, o), "Rosa")
+        self._usuario(self.cliente).nombre = "+51922222222"
+        self.db.commit()
+        self.assertEqual(vitrina_pagar.primer_nombre(self.db, o), "María")
 
 
 class TestPaginaPrincipal(CobrosBase):

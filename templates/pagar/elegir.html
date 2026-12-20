@@ -1,31 +1,75 @@
 {% extends "pagar/base.html" %}
 {% block titulo %}Elige tu plan{% endblock %}
+{% block cabecera %}<span class="paso-cabecera" id="pasoCabecera">Paso 1 de 3</span>{% endblock %}
 {% block contenido %}
 <form id="formulario" novalidate>
-<section id="paso1">
-  <p class="paso">Paso 1 de 3</p>
-  <h1>Elige tu plan</h1>
-  <p class="sub">
-    {%- if cuenta.activa_hasta %}{{ cuenta.texto }} Los días nuevos se suman.
-    {%- elif cuenta.estado == 'prueba' %}Te quedan {{ cuenta.dias_restantes }} día(s) de prueba. Los días del plan se suman.
-    {%- else %}Tus días empiezan a contar cuando validamos tu pago.{% endif -%}
-  </p>
-  <div class="planes" role="radiogroup" aria-label="Planes">
-    {% for p in planes %}
-    <label class="plan">
-      <input type="radio" name="plan" value="{{ p.codigo }}" data-exige="{{ 1 if p.exige_comprobante else 0 }}"
-             data-texto="Plan {{ p.nombre }} · {{ p.dias }} días · {{ p.precio | soles }}"
-             {% if p.codigo == plan_previo %}checked{% endif %}>
-      <span class="plan-nombre">Plan {{ p.nombre }}</span>
-      <span class="plan-dias">{{ p.dias }} días</span>
-      <span class="plan-precio">{{ p.precio | soles }}</span>
-    </label>
-    {% endfor %}
+<section id="paso1" class="vitrina">
+  <div class="historia">
+    <div class="carrusel" id="carrusel" role="group" aria-roledescription="carrusel" aria-label="PagoOK en el trabajo">
+      <div class="pista" id="pista">
+        {% for e in escenas %}
+        <div class="escena" role="group" aria-label="Foto {{ loop.index }} de {{ escenas | length }}">
+          {% if e.foto %}<img src="{{ e.foto }}" alt="Cobrando en {{ 'una' if e.clave == 'bodega' else 'un' }} {{ e.clave }}" {% if loop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
+          {% else %}<span class="sin-foto">Foto: {{ e.clave }}</span>{% endif %}
+          <div class="encima">
+            <p class="burbuja"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg><span>{{ e.frase }}</span></p>
+            {% if e.audio %}<button type="button" class="escucha" data-audio="{{ e.audio }}" aria-pressed="false">▶ Escucha cómo suena</button>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="puntos">
+        {% for e in escenas %}<button type="button" aria-label="Foto {{ loop.index }} de {{ escenas | length }}"{% if loop.first %} aria-current="true"{% endif %}></button>{% endfor %}
+      </div>
+    </div>
+    <p class="solo-lector">Adiós a las capturas falsas. Cobra sin mirar el celular. Moderniza tu trabajo. Máxima comodidad para trabajar.</p>
+    <div class="rota" id="rota" aria-hidden="true">
+      <span class="visible">Adiós a las capturas falsas</span>
+      <span>Cobra sin mirar el celular</span>
+      <span>Moderniza tu trabajo</span>
+      <span>Máxima comodidad para trabajar</span>
+    </div>
+    <h1 class="titular">PagoOK te avisa en voz alta cada Yape y Plin.</h1>
+    <p class="bajada"><span>Tú sigues trabajando.</span> <span>Si no suena, no te pagaron.</span></p>
+    {% if negocios %}<p class="social"><i aria-hidden="true"></i>{{ negocios }} negocios ya cobran con PagoOK</p>{% endif %}
   </div>
-  <button type="button" class="btn ancho" id="aPaso2">Continuar</button>
+
+  <div class="compra">
+    <h2 id="tituloPlanes">Elige tu plan</h2>
+    <div class="planes" role="radiogroup" aria-labelledby="tituloPlanes">
+      {% for p in planes %}
+      <label class="plan plan-{{ p.codigo }}">
+        <input type="radio" name="plan" value="{{ p.codigo }}" data-exige="{{ 1 if p.exige_comprobante else 0 }}"
+               data-nombre="{{ p.nombre }}" data-texto="Plan {{ p.nombre }} · {{ p.dias }} días · {{ p.precio | soles }}"
+               {% if p.codigo == plan_elegido %}checked{% endif %}>
+        {% if p.codigo == 'ok' %}<span class="insignia">★ EL MÁS ELEGIDO</span>{% endif %}
+        <span class="plan-nombre">Plan {{ p.nombre }}</span>
+        <span class="plan-detalle">{{ p.duracion }}{% if p.ahorro %} · <span class="ahorro">✓ {{ p.ahorro | replace('S/ ', 'S/&nbsp;' | safe) | replace(' mes', '&nbsp;mes' | safe) }}</span>{% endif %}</span>
+        <span class="plan-precio">{{ p.precio | soles }}</span>
+      </label>
+      {% endfor %}
+    </div>
+    <svg class="flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5L12 19l6.5-6.5"/></svg>
+    <button type="button" class="btn ancho late" id="aPaso2">Quiero mi Plan {% for p in planes if p.codigo == plan_elegido %}{{ p.nombre }}{% endfor %} →</button>
+    <p class="nota">Se activa apenas llega tu pago{% if le_quedan_dias %}. Tus días restantes se suman.{% endif %}</p>
+    <ul class="sellos">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Boleta electrónica</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12l4.5 4.5M14.5 12L10 16.5"/></svg>Sin contratos</li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6zM9 12l2.2 2.2L15.2 10"/></svg>Tus datos protegidos</li>
+    </ul>
+  </div>
+
+  {% if testimonio %}
+  <figure class="testimonio">
+    {% if testimonio.foto %}<img src="{{ testimonio.foto }}" alt="" width="56" height="56" loading="lazy">
+    {% else %}<span class="inicial" aria-hidden="true">{{ testimonio.nombre[0] | upper }}</span>{% endif %}
+    <div><blockquote>«{{ testimonio.frase }}»</blockquote>
+    <figcaption>{{ testimonio.nombre }} · {{ testimonio.rubro }}, {{ testimonio.distrito }}</figcaption></div>
+  </figure>
+  {% endif %}
 </section>
 
-<section id="paso2" class="oculto">
+<section id="paso2" class="angosto oculto">
   <p class="paso">Paso 2 de 3 · <span class="elegido"></span></p>
   <h1 id="tituloCpe">¿Boleta o factura?</h1>
   <div class="opciones" role="radiogroup" aria-labelledby="tituloCpe">
@@ -48,18 +92,18 @@
     <label for="direccion">Dirección</label>
     <input id="direccion" maxlength="200" autocomplete="street-address" value="{{ previo.direccion if previo.tipo == 'factura' else '' }}">
   </div>
-  <p class="sub" id="avisoDatos" style="margin:12px 0 0">Usamos estos datos solo para emitir tu comprobante electrónico ante SUNAT. <a href="/privacidad" target="_blank" rel="noopener">Privacidad</a></p>
+  <p class="sub" id="avisoDatos">Usamos estos datos solo para emitir tu comprobante electrónico ante SUNAT. <a href="/privacidad" target="_blank" rel="noopener">Privacidad</a></p>
   <p class="resultado error" id="error2" role="alert"></p>
   <button type="button" class="btn ancho" id="aPaso3">Continuar</button>
   <button type="button" class="btn sec ancho" data-volver="paso1">Volver</button>
 </section>
 
-<section id="paso3" class="oculto">
+<section id="paso3" class="angosto oculto">
   <p class="paso">Paso 3 de 3 · <span class="elegido"></span></p>
   <h1>¿Con qué Yape o Plin vas a pagar?</h1>
   <label for="titular">Nombre del titular del Yape o Plin con que vas a pagar</label>
   <input id="titular" maxlength="120" autocomplete="off" value="{{ previo.titular }}" placeholder="Ej.: Rosa Quispe Mamani">
-  <p class="mute" style="margin-top:6px">Con ese nombre reconocemos tu pago: escríbelo como aparece en la aplicación. En el siguiente paso verás el número.</p>
+  <p class="mute">Con ese nombre reconocemos tu pago: escríbelo como aparece en la aplicación. En el siguiente paso verás el número.</p>
   <p class="resultado error" id="error3" role="alert"></p>
   <button type="submit" class="btn ancho" id="btnPagar">Ver cómo pagar</button>
   <button type="button" class="btn sec ancho" data-volver="paso2">Volver</button>
@@ -72,6 +116,8 @@ const valor = n => (document.querySelector('input[name="' + n + '"]:checked') ||
 const planElegido = () => document.querySelector('input[name="plan"]:checked');
 function mostrar(paso) {
   ["paso1", "paso2", "paso3"].forEach(p => $(p).classList.toggle("oculto", p !== paso));
+  $("pasoCabecera").classList.toggle("oculto", paso !== "paso1");     // los otros pasos lo dicen junto al plan
+  if (paso !== "paso1") callar();
   scrollTo(0, 0);
 }
 function pintarCpe() {
@@ -144,5 +190,70 @@ $("formulario").addEventListener("submit", async ev => {
   $("btnPagar").disabled = false;
 });
 pintarCpe();
+
+// ---- Paso 1: botón según el plan ----
+function pintarBoton() {
+  const p = planElegido();
+  if (p) $("aPaso2").textContent = "Quiero mi Plan " + p.dataset.nombre + " →";
+}
+document.querySelectorAll('input[name="plan"]').forEach(i => i.addEventListener("change", pintarBoton));
+pintarBoton();                                               // al volver atrás el navegador recuerda otro plan
+
+// ---- Carrusel: el dedo lo mueve el propio navegador (scroll-snap) ----
+const pista = $("pista"), escenas = [...pista.children], puntos = [...document.querySelectorAll(".puntos button")];
+let escena = 0, sonando = null, encima = false;
+const irA = n => pista.scrollTo({ left: escenas[n].offsetLeft - pista.offsetLeft, behavior: sinMovimiento.matches ? "auto" : "smooth" });
+let ultimoToque = 0;
+pista.addEventListener("scroll", () => {
+  const n = Math.round(pista.scrollLeft / pista.clientWidth);
+  if (n === escena || !puntos[n]) return;
+  puntos[escena].removeAttribute("aria-current");
+  puntos[n].setAttribute("aria-current", "true");
+  escena = n;
+  if (sonando && !escenas[n].contains(sonando.boton)) callar();
+}, { passive: true });
+puntos.forEach((b, n) => b.addEventListener("click", () => { ultimoToque = Date.now(); irA(n); }));
+pista.addEventListener("pointerdown", () => { ultimoToque = Date.now(); });
+$("carrusel").addEventListener("pointerenter", ev => { encima = ev.pointerType === "mouse"; });
+$("carrusel").addEventListener("pointerleave", () => { encima = false; });
+const enPaso1 = () => !document.hidden && !$("paso1").classList.contains("oculto") && !sinMovimiento.matches;
+setInterval(() => {
+  if (!enPaso1() || sonando || encima || Date.now() - ultimoToque < 5000 || $("carrusel").querySelector(":focus-visible")) return;
+  irA((escena + 1) % escenas.length);
+}, 5000);
+
+// ---- «Escucha cómo suena»: solo al tocar ----
+function callar() {
+  if (!sonando) return;
+  const { audio, boton } = sonando;
+  sonando = null;
+  audio.pause();
+  boton.textContent = "▶ Escucha cómo suena";
+  boton.setAttribute("aria-pressed", "false");
+}
+document.querySelectorAll(".escucha").forEach(boton => boton.addEventListener("click", () => {
+  const eraEste = sonando && sonando.boton === boton;
+  callar();
+  if (eraEste) return;
+  const audio = new Audio(boton.dataset.audio);
+  sonando = { audio, boton };
+  boton.textContent = "■ Detener";
+  boton.setAttribute("aria-pressed", "true");
+  const fin = () => { if (sonando && sonando.audio === audio) { ultimoToque = Date.now(); callar(); } };
+  audio.addEventListener("ended", fin);
+  audio.addEventListener("error", fin);
+  audio.play().catch(fin);
+}));
+
+// ---- Frase que rota ----
+const frases = [...$("rota").children];
+let frase = 0;
+setInterval(() => {
+  if (!enPaso1()) return;
+  frases.forEach(f => f.classList.remove("sale"));
+  frases[frase].classList.replace("visible", "sale");
+  frase = (frase + 1) % frases.length;
+  frases[frase].classList.add("visible");
+}, 2500);
 </script>
 {% endblock %}
