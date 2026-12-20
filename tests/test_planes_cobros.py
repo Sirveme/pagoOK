@@ -30,8 +30,7 @@ from app.services import cobros, comprobantes_planes as cpe, conciliacion, cuent
 
 VARIABLES = {"PAGOOK_EMPRESA_COBRO_ID": "1", "PAGOOK_COBRO_YAPE": "900 111 222", "PAGOOK_COBRO_PLIN": "900111333",
              "PAGOOK_COBRO_TITULAR": "PERU SISTEMAS PRO EIRL", "CLUB_RUC_API_KEY": "", "FACTURALO_API_KEY": "k",
-             "FACTURALO_API_SECRET": "s", "FACTURALO_SERIE_BOLETA": "", "FACTURALO_SERIE_FACTURA": "",
-             "FACTURALO_BASE_URL": ""}
+             "FACTURALO_API_SECRET": "s", "FACTURALO_BASE_URL": ""}
 BOLETA = dict(cpe_tipo="boleta", cpe_doc="45678912", cpe_nombre="Rosa Quispe Mamani")
 RUC = "20615446565"
 LATIDO = {"estado": "verde", "ultimo_ping_guardian_ok": 0, "ultimo_pago_bancario": 0, "pings_fallidos_consecutivos": 0,
@@ -53,7 +52,7 @@ class FacturaloFalso:
     def emitir(self, **kw):
         self.llamadas += 1
         n = len(self.emitidos) + 1
-        c = {"id": f"id-{n}", "numero_formato": f"B001-{n:08d}", "estado": "encolado", "igv": 0,
+        c = {"id": f"id-{n}", "numero_formato": f"BP50-{n:08d}", "estado": "encolado", "igv": 0,
              "total": float(kw["total"]), "ref": kw["referencia"], "datos": kw}
         self.emitidos[c["id"]] = c
         if self.corta_despues:
@@ -382,10 +381,10 @@ class TestComprobante(CobrosBase):
         cpe.reintentar(self.db, o.id, t + timedelta(hours=2))
         self.db.refresh(o)
         self.assertEqual((o.cpe_estado, o.cpe_numero, o.cpe_sunat, self.fact.llamadas),
-                         ("emitido", "B001-00000001", "aceptado", 1))
+                         ("emitido", "BP50-00000001", "aceptado", 1))
         d = self.fact.emitidos["id-1"]["datos"]
         self.assertEqual((d["tipo"], d["doc"], d["total"], d["referencia"]),
-                         ("boleta", "45678912", Decimal("5.00"), f"PAGOOK-ORDEN-{o.id}"))
+                         ("boleta", "45678912", Decimal("5.00"), o.codigo))
 
     def test_si_se_corta_despues_de_emitir_no_hay_segundo_comprobante(self):
         o = self.pagada()
@@ -413,7 +412,7 @@ class TestComprobante(CobrosBase):
         o.cpe_tomado_en = datetime.now(timezone.utc) - timedelta(minutes=2)
         self.db.commit()
         r = TestClient(app).post(f"/api/v1/admin/cobros/{o.codigo}/reintentar", headers=ADMIN, json={})
-        self.assertEqual(r.json(), {"ok": True, "numero": "B001-00000001", "error": None})
+        self.assertEqual(r.json(), {"ok": True, "numero": "BP50-00000001", "error": None})
 
     def test_orden_tomada_por_otro_proceso_no_se_emite_en_paralelo(self):
         o = self.pagada()
@@ -450,7 +449,7 @@ class TestClienteFacturalo(unittest.TestCase):
                 facturalo.buscar_por_referencia("R")
 
     def test_emitir_exonerado(self):
-        with self._con(200, {"comprobante": {"id": "a", "numero_formato": "F001-1", "igv": 0, "total": 50}}) as m:
+        with self._con(200, {"comprobante": {"id": "a", "numero_formato": "FP50-1", "igv": 0, "total": 50}}) as m:
             facturalo.emitir(tipo="factura", doc=RUC, nombre="X", direccion="", descripcion="Plan",
                              total=Decimal("50.00"), referencia="R",
                              fecha_lima=datetime(2026, 12, 19, 10, 0, tzinfo=cuenta_empresa.TZ_LIMA))
@@ -458,6 +457,7 @@ class TestClienteFacturalo(unittest.TestCase):
         self.assertEqual((cuerpo["tipo_comprobante"], cuerpo["cliente"]["tipo_documento"]), ("01", "6"))
         self.assertEqual(cuerpo["items"][0]["tipo_afectacion_igv"], "20")
         self.assertEqual(cuerpo["items"][0]["precio_unitario"], 50.0)
+        self.assertEqual(cuerpo["serie"], "FP50")
         self.assertEqual((cuerpo["fecha_emision"], cuerpo["referencia_externa"]), ("2026-12-19T10:00:00", "R"))
         self.assertEqual(cab, {"X-API-Key": "k", "X-API-Secret": "s"})
 
@@ -465,6 +465,98 @@ class TestClienteFacturalo(unittest.TestCase):
         with mock.patch.dict(os.environ, {"FACTURALO_API_SECRET": ""}), \
                 self.assertRaises(facturalo.FacturaloSinConfigurar):
             facturalo.buscar_por_referencia("R")
+
+
+class ServidorFacturalo:
+    """Facturalo por HTTP, como el real: sin serie usa F001/B001, sin afectación
+    grava, y un POST con la misma referencia emite un duplicado."""
+    def __init__(self):
+        self.emitidos, self.llamadas, self.buscar_codigo, self.corta_post = [], [], None, False
+
+    def request(self, metodo, url, json=None, **_):
+        import httpx
+        ruta = url.split("/api/v1/comprobantes", 1)[1]
+        self.llamadas.append((metodo, ruta))
+
+        def resp(codigo, cuerpo):
+            return httpx.Response(codigo, json=cuerpo, request=httpx.Request(metodo, url))
+        if metodo == "GET":
+            if self.buscar_codigo:
+                return resp(self.buscar_codigo, {})
+            ref = ruta.removeprefix("/buscar/referencia/")
+            c = next((c for c in self.emitidos if c["referencia_externa"] == ref), None)
+            return resp(200, {"comprobante": c}) if c else resp(404, {"detail": {"codigo": "NOT_FOUND"}})
+        serie = json.get("serie") or {"01": "F001", "03": "B001"}[json["tipo_comprobante"]]
+        n = 1 + sum(c["serie"] == serie for c in self.emitidos)
+        base = sum(i["cantidad"] * i["precio_unitario"] for i in json["items"])
+        igv = sum(round(i["cantidad"] * i["precio_unitario"] * 0.18, 2) for i in json["items"]
+                  if i.get("tipo_afectacion_igv", "10") == "10")
+        self.emitidos.append({"id": f"id-{len(self.emitidos) + 1}", "serie": serie, "numero_formato": f"{serie}-{n:08d}",
+                              "estado": "encolado", "igv": igv, "total": base + igv,
+                              "referencia_externa": json.get("referencia_externa")})
+        if self.corta_post:
+            raise httpx.ReadTimeout("corte")
+        return resp(200, {"comprobante": self.emitidos[-1]})
+
+
+class TestContratoFacturalo(CobrosBase):
+    """Lo que Facturalo exige a PagoOK, de la orden pagada a la petición HTTP."""
+    def setUp(self):
+        super().setUp()
+        for d in self._dobles:                  # aquí se prueba el cliente real
+            d.stop()
+        self._dobles = []
+        self.srv = ServidorFacturalo()
+        p = mock.patch.object(facturalo.httpx, "request", self.srv.request)
+        p.start()
+        self.addCleanup(p.stop)
+        self.t = self.ahora + timedelta(minutes=3)
+
+    def _pagada(self, **kw):
+        o = self.orden(**kw)
+        self.pago(monto=str(o.precio))
+        return self.evaluar(o)
+
+    def _posts(self):
+        return sum(m == "POST" for m, _ in self.srv.llamadas)
+
+    def test_serie_exonerado_y_numero_de_orden(self):
+        for datos, serie in ((dict(), "BP50"),
+                             (dict(cpe_tipo="factura", cpe_doc=RUC, cpe_nombre="PERU SISTEMAS PRO EIRL"), "FP50")):
+            with self.subTest(serie):
+                o = self._pagada(empresa=self._otra() if serie == "FP50" else None, **datos)
+                self.assertTrue(cpe.emitir_pendiente(self.db, o.id, self.t))
+                c = self.srv.emitidos[-1]
+                self.assertEqual((c["serie"], c["igv"], c["total"], c["referencia_externa"]),
+                                 (serie, 0, 5.0, o.codigo))
+                self.assertEqual((o.cpe_numero, o.cpe_error), (f"{serie}-00000001", None))
+
+    def test_variables_de_serie_antiguas_no_cambian_la_serie(self):
+        o = self._pagada()
+        with mock.patch.dict(os.environ, {"FACTURALO_SERIE_BOLETA": "B050"}):
+            cpe.emitir_pendiente(self.db, o.id, self.t)
+        self.assertEqual(self.srv.emitidos[0]["serie"], "BP50")
+
+    def test_siempre_busca_antes_y_tras_un_corte_no_duplica(self):
+        o = self._pagada()
+        self.srv.corta_post = True
+        self.assertFalse(cpe.emitir_pendiente(self.db, o.id, self.t))
+        self.srv.corta_post = False
+        self.assertTrue(cpe.emitir_pendiente(self.db, o.id, self.t + timedelta(minutes=5)))
+        buscar = ("GET", f"/buscar/referencia/{o.codigo}")
+        self.assertEqual(self.srv.llamadas, [buscar, ("POST", ""), buscar])
+        self.assertEqual((len(self.srv.emitidos), o.cpe_numero), (1, "BP50-00000001"))
+
+    def test_solo_un_404_permite_emitir(self):
+        o = self._pagada()
+        for n, codigo in enumerate((500, 401, 503)):
+            self.srv.buscar_codigo = codigo
+            with self.subTest(codigo):
+                self.assertFalse(cpe.emitir_pendiente(self.db, o.id, self.t + timedelta(hours=n)))
+                self.assertEqual(self._posts(), 0)
+        self.srv.buscar_codigo = None
+        self.assertTrue(cpe.reintentar(self.db, o.id, datetime.now(timezone.utc) + timedelta(days=1)))
+        self.assertEqual((self._posts(), self.srv.llamadas[-2][0]), (1, "GET"))
 
 
 class TestOrden(CobrosBase):
@@ -572,12 +664,12 @@ class TestWeb(CobrosBase):
         self.assertIn("every 5s", r.text)                    # sigue hasta que salga la boleta
         cpe.ciclo(self.db)
         r = c.get(f"/pagar/{codigo}/estado")
-        self.assertIn("B001-00000001", r.text)
+        self.assertIn("BP50-00000001", r.text)
         self.assertNotIn("every 5s", r.text)
         with mock.patch.object(facturalo, "pdf", return_value=b"%PDF-1.4"):
             r = c.get(f"/pagar/{codigo}/comprobante.pdf")
         self.assertEqual((r.status_code, r.headers["content-type"]), (200, "application/pdf"))
-        self.assertIn("B001-00000001", c.get("/panel/comprobantes").text)
+        self.assertIn("BP50-00000001", c.get("/panel/comprobantes").text)
         self.assertIn("Renovar", c.get("/panel").text)
 
     def test_vencida_puede_entrar_y_pagar(self):
@@ -766,7 +858,7 @@ class TestAdmin(CobrosBase):
         cpe.ciclo(self.db, self.ahora + timedelta(minutes=3))
         self.db.expire_all()
         self.assertEqual((o.cpe_doc, o.cpe_nombre, o.cpe_direccion), (None, None, None))
-        self.assertEqual((o.precio, o.cpe_numero), (Decimal("5.00"), "B001-00000001"))
+        self.assertEqual((o.precio, o.cpe_numero), (Decimal("5.00"), "BP50-00000001"))
         self.assertIn("(eliminada)", self.web(admin=True).get("/admin/cobros").text)
 
 

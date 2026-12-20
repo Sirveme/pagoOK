@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS orden_pago (
     cpe_proximo_en     TIMESTAMPTZ,
     cpe_tomado_en      TIMESTAMPTZ,
     cpe_id             VARCHAR(64),                            -- id en Facturalo
-    cpe_numero         VARCHAR(30),                            -- B001-00000123
+    cpe_numero         VARCHAR(30),                            -- BP50-00000123
     cpe_error          VARCHAR(300),
     cpe_emitido_en     TIMESTAMPTZ,
     cpe_sunat          VARCHAR(40),                            -- respuesta de SUNAT

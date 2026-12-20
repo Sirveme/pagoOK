@@ -5,8 +5,8 @@ falla, el plan ya está activo y la orden queda "Comprobante pendiente".
 
 Nunca dos comprobantes para la misma orden:
   1. La orden se toma con un UPDATE condicional (un solo proceso a la vez).
-  2. Antes de emitir se busca PAGOOK-ORDEN-{id} en Facturalo. Solo se emite si
-     responde que NO existe; con cualquier duda se deja para después.
+  2. Antes de CADA intento se busca el número de orden (PK-1234) en Facturalo.
+     Solo se emite si responde 404; con cualquier duda se deja para después.
 """
 from __future__ import annotations
 
@@ -34,7 +34,9 @@ REVISAR_SUNAT_HASTA = timedelta(days=7)
 
 
 def referencia(orden: OrdenPago) -> str:
-    return f"PAGOOK-ORDEN-{orden.id}"
+    """El número de orden: único y nunca se reutiliza. No cambiarlo: los
+    reintentos dejarían de encontrar lo ya emitido."""
+    return orden.codigo
 
 
 def descripcion(orden: OrdenPago) -> str:

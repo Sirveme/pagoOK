@@ -7,7 +7,9 @@ afectación "20", exonerado de IGV por Amazonía; el precio es el total.
 Variables:
   FACTURALO_API_KEY, FACTURALO_API_SECRET   credencial del emisor
   FACTURALO_BASE_URL                        opcional (https://facturalo.pro)
-  FACTURALO_SERIE_BOLETA / _FACTURA         opcional (vacías = B001 / F001)
+
+Las series de PagoOK son fijas (FP50 y BP50) y van siempre: sin serie, Facturalo
+numeraría en las de otro producto. Sin tipo_afectacion_igv, saldría gravado.
 
 Facturalo NO rechaza una referencia_externa repetida: quien llama debe buscarla
 antes de emitir (app/services/comprobantes_planes.py).
@@ -20,6 +22,8 @@ from decimal import Decimal
 
 import httpx
 
+SERIE_FACTURA, SERIE_BOLETA = "FP50", "BP50"
+EXONERADO = "20"                        # catálogo 07 de SUNAT (Amazonía)
 TIMEOUT = httpx.Timeout(30.0, connect=8.0)
 
 
@@ -88,19 +92,17 @@ def emitir(*, tipo: str, doc: str, nombre: str, direccion: str | None, descripci
            total: Decimal, referencia: str, fecha_lima: datetime) -> dict:
     """Emite una boleta (DNI) o factura (RUC). Devuelve el comprobante."""
     es_factura = tipo == "factura"
-    serie = os.getenv("FACTURALO_SERIE_FACTURA" if es_factura else "FACTURALO_SERIE_BOLETA", "").strip()
     cuerpo = {
         "tipo_comprobante": "01" if es_factura else "03",
+        "serie": SERIE_FACTURA if es_factura else SERIE_BOLETA,
         "cliente": {"tipo_documento": "6" if es_factura else "1", "numero_documento": doc,
                     "razon_social": nombre, "direccion": direccion or None},
         "items": [{"descripcion": descripcion, "cantidad": 1, "unidad_medida": "ZZ",
-                   "precio_unitario": float(total), "tipo_afectacion_igv": "20"}],
+                   "precio_unitario": float(total), "tipo_afectacion_igv": EXONERADO}],
         "forma_pago": "Contado",
         "fecha_emision": fecha_lima.replace(tzinfo=None, microsecond=0).isoformat(),
         "referencia_externa": referencia,
     }
-    if serie:
-        cuerpo["serie"] = serie
     r = _pedir("POST", "", json=cuerpo)
     if r.status_code not in (200, 201):
         raise _fallo(r, "Facturalo no emitió el comprobante")
