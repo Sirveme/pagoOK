@@ -1,6 +1,6 @@
 """Órdenes de pago de los planes de PagoOK (zWeb-23).
 
-El cliente paga con Yape o Plin al número de PERU SISTEMAS; el celular vinculado
+El cliente paga al Yape de PERU SISTEMAS, desde cualquier billetera; el celular vinculado
 a la empresa de cobro (PAGOOK_EMPRESA_COBRO_ID, 1 por defecto) captura el aviso
 y aquí se busca el pago de cada orden.
 
@@ -65,17 +65,12 @@ def empresa_cobro_id() -> int:
 
 
 def datos_cobro() -> dict:
-    """Números a los que se paga. Sin valor por defecto: un número equivocado
-    mandaría el dinero a otra persona."""
-    medios = []
-    for nombre, variable, qr in (("Yape", "PAGOOK_COBRO_YAPE", "qr-yape.png"),
-                                 ("Plin", "PAGOOK_COBRO_PLIN", "qr-plin.png")):
-        numero = re.sub(r"\D", "", os.getenv(variable, ""))
-        if numero:
-            medios.append({"nombre": nombre, "numero": numero,
-                           "numero_texto": " ".join(re.findall(r"\d{1,3}", numero)),
-                           "qr": f"/static/pagar/{qr}" if Path("static/pagar", qr).is_file() else None})
-    return {"medios": medios, "titular": os.getenv("PAGOOK_COBRO_TITULAR", "").strip()}
+    """El único destino: el Yape de cobro. Sin valor por defecto: un número
+    equivocado mandaría el dinero a otra persona."""
+    numero = re.sub(r"\D", "", os.getenv("PAGOOK_COBRO_YAPE", ""))
+    return {"numero": numero, "numero_texto": " ".join(re.findall(r"\d{1,3}", numero)),
+            "qr": "/static/pagar/qr-yape.png" if Path("static/pagar/qr-yape.png").is_file() else None,
+            "titular": os.getenv("PAGOOK_COBRO_TITULAR", "").strip()}
 
 
 def planes(db: Session) -> list[PlanPagook]:
@@ -350,7 +345,7 @@ def crear_orden(db: Session, empresa: Empresa, usuario_id: int, *, plan_codigo, 
     impedimento = cuenta_empresa.motivo_sin_pago(empresa, cuenta_empresa.refrescar_estado(db, empresa, ahora))
     if impedimento:
         raise CobroError(impedimento)
-    if not datos_cobro()["medios"]:
+    if not datos_cobro()["numero"]:
         raise CobroError("El pago en línea todavía no está disponible. Escríbenos y te ayudamos.")
     plan = db.get(PlanPagook, str(plan_codigo or ""))
     if plan is None or not plan.activo:

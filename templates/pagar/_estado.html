@@ -2,13 +2,11 @@
 <div class="tarjeta destacada">
   <p class="mute">Paga exactamente</p>
   <p class="monto-grande">S/ {{ '%.2f' | format(orden.precio) }}</p>
-  {% for m in cobro.medios %}
   <div class="medio">
-    <div><b>{{ m.nombre }}</b><br><span class="numero">{{ m.numero_texto }}</span></div>
-    <button type="button" class="btn sec" onclick="copiar(this, '{{ m.numero }}')">Copiar</button>
+    <div><b>Paga a este Yape</b><br><span class="numero">{{ cobro.numero_texto }}</span></div>
+    <button type="button" class="btn sec" onclick="copiar(this, '{{ cobro.numero }}')">Copiar</button>
   </div>
-  {% if m.qr %}<div class="qr"><img src="{{ m.qr }}" alt="QR de {{ m.nombre }}" width="220"></div>{% endif %}
-  {% endfor %}
+  {% if cobro.qr %}<div class="qr"><img src="{{ cobro.qr }}" alt="QR del Yape para pagar" width="220"></div>{% endif %}
   {% if cobro.titular %}<p class="mute">A nombre de {{ cobro.titular }}.</p>{% endif %}
   <p class="mute">Si tu aplicación permite un mensaje, escribe <b>{{ orden.codigo }}</b>.</p>
 </div>

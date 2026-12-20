@@ -111,7 +111,7 @@ def pagina_pagar(request: Request, cambiar: int = 0, db: Session = Depends(get_d
     impedimento = cuenta_empresa.motivo_sin_pago(ctx.empresa, ctx.estado_cuenta)
     if impedimento:
         return _aviso(request, impedimento)
-    if not cobros.datos_cobro()["medios"]:
+    if not cobros.datos_cobro()["numero"]:
         return _aviso(request, "El pago en línea todavía no está disponible. Escríbenos y te ayudamos.")
 
     abierta = cobros.orden_abierta(db, ctx.empresa.id)

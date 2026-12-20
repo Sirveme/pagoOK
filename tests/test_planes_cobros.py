@@ -192,6 +192,13 @@ class TestNombre(unittest.TestCase):
 
 
 class TestCoincidencia(CobrosBase):
+    def test_vale_desde_cualquier_billetera(self):
+        for metodo in ("yape", "plin"):
+            o = self.orden()
+            p = self.pago(metodo=metodo)
+            o = self.evaluar(o)
+            self.assertEqual((o.estado, o.validada_por, o.pago_id), ("pagada", "nombre", p.id), metodo)
+
     def test_unica_por_nombre_activa_sola(self):
         o = self.orden()
         self.pago(titular="Otra Persona Distinta")
@@ -657,8 +664,10 @@ class TestWeb(CobrosBase):
         codigo = r.json()["codigo"]
         self.assertRegex(codigo, r"^PK-\d{4,6}$")
         pagina = c.get(f"/pagar/{codigo}").text
-        for texto in ("S/ 5.00", "900 111 222", "900 111 333", "Esperando tu pago…", codigo, "every 5s"):
+        for texto in ("S/ 5.00", "Paga a este Yape", "900 111 222", "Esperando tu pago…", codigo, "every 5s"):
             self.assertIn(texto, pagina)
+        for texto in ("Plin", "900 111 333", "900111333"):     # PAGOOK_COBRO_PLIN está puesta, pero no se usa
+            self.assertNotIn(texto, pagina)
         self.assertEqual(c.get(f"/pagar/{codigo}/estado?visto=esperando-0-0-0-0").status_code, 204)
 
         self.pago(recibido_en=datetime.now(timezone.utc).replace(tzinfo=None))
@@ -732,7 +741,7 @@ class TestWeb(CobrosBase):
         self.assertEqual(pagina.count('value="Rosa Quispe Mamani"'), 2)
 
     def test_sin_numeros_de_cobro_no_se_crean_ordenes(self):
-        with mock.patch.dict(os.environ, {"PAGOOK_COBRO_YAPE": "", "PAGOOK_COBRO_PLIN": ""}):
+        with mock.patch.dict(os.environ, {"PAGOOK_COBRO_YAPE": ""}):
             c = self.web(self.cliente)
             self.assertIn("todavía no está disponible", c.get("/pagar").text)
             r = c.post("/api/v1/pagar/orden", json={"plan": "ok", "titular": "Rosa Quispe", **BOLETA})

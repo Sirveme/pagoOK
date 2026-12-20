@@ -103,7 +103,7 @@ def calcular(db: Session, ahora: Optional[datetime] = None) -> dict:
                     for d, v in sorted(por_dia.items(), reverse=True)],
         "por_plan": [{"plan": p, "ventas": v[0], "total": f"{v[1]:.2f}"}
                      for p, v in sorted(por_plan.items(), key=lambda x: -x[1][1])],
-        "cobro_configurado": bool(cobro["medios"]), "empresa_cobro_id": cobros.empresa_cobro_id(),
+        "cobro_configurado": bool(cobro["numero"]), "empresa_cobro_id": cobros.empresa_cobro_id(),
     }
 
 
@@ -228,7 +228,7 @@ let filtro = "";
 $("sub").textContent = "Últimos " + datos.dias + " días · S/ " + datos.total + " cobrados · generado " + datos.generado_lima + " (hora de Lima)";
 if (!datos.cobro_configurado) {
   $("falta").hidden = false;
-  $("falta").textContent = "Faltan los números de cobro (PAGOOK_COBRO_YAPE y PAGOOK_COBRO_PLIN): la página de pago no crea órdenes.";
+  $("falta").textContent = "Falta el número de cobro (PAGOOK_COBRO_YAPE): la página de pago no crea órdenes.";
 }
 function comprobante(o) {
   if (o.cpe_tipo === "ninguno") return '<span class="mute">No pidió</span>';
