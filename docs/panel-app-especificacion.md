@@ -47,12 +47,14 @@ Quien no tiene permiso para una página vuelve a `/panel/app`.
 
 ## 4. Ayuda por WhatsApp
 
-Está en el menú («Ayuda») y al final del Inicio («Ayuda por WhatsApp»). Abre `wa.me` con el número de PagoOK y este mensaje ya escrito:
+Está en el menú («Ayuda») y al final del Inicio («Ayuda por WhatsApp»). Abre `wa.me` con el número de soporte de PagoOK (variable `PAGOOK_AYUDA_WHATSAPP`) y este mensaje ya escrito:
 
-> Hola, necesito ayuda con PagoOK ([nombre de la empresa])
+> Hola, soy [nombre del usuario], de [nombre del negocio] (cuenta [id]). Necesito ayuda con PagoOK.
+
+Para las pantallas propias de la app, el número y el mensaje llegan en `GET /api/v1/app/registro/config`: campos `ayuda_whatsapp` y `ayuda_whatsapp_mensaje` (ver [acceso-app-2026-11.md](acceso-app-2026-11.md)).
 
 - El texto del botón y el del mensaje nunca mencionan pagos de planes, precios ni renovación.
-- El servidor arma el enlace con el nombre de la empresa. La app no tiene que construirlo.
+- Dentro de `/panel/app`, el servidor arma el enlace. La app no tiene que construirlo.
 - Si la app muestra el panel dentro de un WebView, debe enviar los enlaces de `wa.me` a Android (`Intent.ACTION_VIEW`) para que se abra WhatsApp.
 
 ## 5. Reglas para la app

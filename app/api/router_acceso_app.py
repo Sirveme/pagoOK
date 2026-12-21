@@ -36,7 +36,7 @@ from app.admin.models import Empresa
 from app.api.models_multiempresa import Membresia, TicketAcceso, Usuario
 from app.api.router_device import _ip_cliente
 from app.api.router_vinculacion import datos_empresa_publicos, vincular_equipo
-from app.services import cuenta_empresa, registro_paises, revision
+from app.services import ayuda, cuenta_empresa, registro_paises, revision
 from app.services.otp import (
     MAX_OTP_POR_CELULAR, VIGENCIA_OTP, OtpDemasiados, OtpNoDisponible, emitir_otp,
     obtener_enviador_app, verificar_otp,
@@ -140,7 +140,9 @@ def _celular_revision(cfg: registro_paises.ConfigPais, valor) -> str | None:
 def _membresias_activas(db: Session, usuario_id: int) -> list[Membresia]:
     return (
         db.query(Membresia)
-        .filter(Membresia.usuario_id == usuario_id, Membresia.activo == True)  # noqa: E712
+        .join(Empresa, Empresa.id == Membresia.empresa_id)
+        .filter(Membresia.usuario_id == usuario_id, Membresia.activo == True,  # noqa: E712
+                Empresa.archivada_en.is_(None))                                # las archivadas no se ofrecen
         .order_by(Membresia.id)
         .all()
     )
@@ -239,6 +241,9 @@ def registro_config(pais: str | None = None):
         "autoregistro_activo": autoregistro_activo(),
         "prueba_dias": cuenta_empresa.dias_prueba_independiente(),
         "otp": {"canal": "whatsapp", "digitos": 6, "vence_en_seg": int(VIGENCIA_OTP.total_seconds())},
+        # Botón «Ayuda por WhatsApp»: wa.me/<ayuda_whatsapp>?text=<plantilla con los datos>.
+        "ayuda_whatsapp": ayuda.numero(),
+        "ayuda_whatsapp_mensaje": ayuda.PLANTILLA,
     }
     if pais is None or not pais.strip():
         return {"paises": [c.publico() for c in registro_paises.PAISES.values()], **comun}

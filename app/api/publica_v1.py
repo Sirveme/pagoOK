@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
 from app.admin.db import get_db
+from app.admin.models import Empresa
 from app.api.models_cuenta import CuentaApi, hash_api_key
 from app.api.models_webhook import PagoDetectado
 
@@ -72,9 +73,11 @@ def cuenta_actual(
         raise HTTPException(status_code=401, detail="Falta header X-API-Key")
     cuenta = (
         db.query(CuentaApi)
+        .join(Empresa, Empresa.id == CuentaApi.empresa_id)
         .filter(
             CuentaApi.api_key_hash == hash_api_key(x_api_key),
             CuentaApi.activa == True,  # noqa: E712
+            Empresa.archivada_en.is_(None),        # empresa archivada: la clave no sirve
         )
         .first()
     )

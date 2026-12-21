@@ -88,7 +88,9 @@ def slugs_excluidos() -> set[str]:
 
 
 def empresa_excluida(emp: Empresa) -> bool:
-    return bool(emp.es_cuenta_revision) or (emp.slug or "").lower() in slugs_excluidos()
+    """Fuera de estadísticas: revisión, demos, internas y archivadas."""
+    return (bool(emp.es_cuenta_revision) or bool(getattr(emp, "es_interna", False))
+            or getattr(emp, "archivada_en", None) is not None or (emp.slug or "").lower() in slugs_excluidos())
 
 
 def _rubros(db: Session) -> dict[int, Optional[str]]:

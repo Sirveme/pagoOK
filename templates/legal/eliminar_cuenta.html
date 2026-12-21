@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Eliminar mi cuenta y mis datos · PagoOK</title>
   <meta name="description" content="Descarga y elimina tu cuenta de PagoOK y todos tus datos.">
-  <link rel="stylesheet" href="/static/panel/panel.css">
+  <link rel="stylesheet" href="/static/panel/panel.css?v=27">
   <link rel="stylesheet" href="/static/legal/legal.css">
 </head>
 <body>
@@ -25,16 +25,18 @@
   <div class="tarjeta">
     <h2>Qué se elimina</h2>
     <ul class="texto-legal" style="padding-left:20px">
-      <li>Los datos de tu empresa en PagoOK.</li>
-      <li>Todos los pagos recibidos y los pagos que realizaste (ingresos y egresos).</li>
-      <li>El texto de las notificaciones capturadas.</li>
-      <li>Los celulares vinculados: dejan de funcionar al instante.</li>
-      <li>Tu equipo (miembros e invitaciones), las sesiones abiertas y las credenciales de conexión (API keys y webhooks).</li>
+      <li>Los datos de tu cuenta.</li>
+      <li>Los pagos que PagoOK registró en tu cuenta, y los gastos que anotaste, si anotaste alguno.</li>
+      <li>El texto de los avisos de pago que leyó tu celular.</li>
+      <li>Tus celulares vinculados: dejan de funcionar al instante.</li>
+      <li>Tu equipo (las personas que invitaste y las invitaciones pendientes).</li>
+      <li>Conexiones con otros sistemas, si las usas.</li>
+      <li>Tu sesión se cierra en todos tus equipos.</li>
     </ul>
     <h2 style="margin-top:14px">Qué no se elimina</h2>
     <ul class="texto-legal" style="padding-left:20px">
-      <li>Un registro mínimo de que la eliminación ocurrió (fecha y cantidad de registros borrados), sin nombres ni datos de pagos, para poder demostrar que cumplimos tu pedido.</li>
-      <li>Los datos que ya enviaste a sistemas que tú conectaste (por ejemplo, tu facturador). Pídeselos a cada uno.</li>
+      <li>Una constancia de que la eliminación ocurrió (la fecha y cuántos datos se borraron), sin nombres ni datos de pagos, para poder demostrar que cumplimos tu pedido.</li>
+      <li>Lo que ya llegó a otros sistemas que tú conectaste (por ejemplo, tu sistema de boletas). Pídeselo a cada uno.</li>
     </ul>
     <h2 style="margin-top:14px">En cuánto tiempo</h2>
     <p class="texto-legal">Si entras con tu celular, la eliminación es <b>inmediata</b>. Si nos escribes con el formulario, te contactamos en un máximo de <b>15 días</b> para confirmar tu identidad y eliminar tus datos.</p>
@@ -56,11 +58,11 @@
       <fieldset class="como" style="border:0;padding:0;margin:12px 0">
         <legend>¿Cómo te registraste en PagoOK?</legend>
         <label style="display:block"><input type="radio" name="como" value="celular" checked onchange="cambiarComo()"> Con mi número de celular (desde la app)</label>
-        <label style="display:block"><input type="radio" name="como" value="fiscal" onchange="cambiarComo()"> Con el RUC o identificador fiscal de mi negocio</label>
+        <label style="display:block"><input type="radio" name="como" value="fiscal" onchange="cambiarComo()"> Con el RUC de mi negocio (o su equivalente en tu país)</label>
       </fieldset>
       <div id="campo-celular"><label for="celular">Celular con el que te registraste</label>
         <input id="celular" inputmode="tel" autocomplete="tel" placeholder="987654321"></div>
-      <div id="campo-fiscal" class="oculto"><label for="id_fiscal">RUC o identificador fiscal</label>
+      <div id="campo-fiscal" class="oculto"><label for="id_fiscal">RUC (o su equivalente en tu país)</label>
         <input id="id_fiscal" inputmode="numeric"></div>
       <label for="nombre">Tu nombre</label><input id="nombre" autocomplete="name">
       <label for="contacto">Celular o correo para contactarte <span class="mute">(si es otro)</span></label><input id="contacto" autocomplete="email">

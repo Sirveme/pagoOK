@@ -2,7 +2,7 @@
 {% block titulo %}Clave API{% endblock %}
 {% block contenido %}
 <h1>Clave API</h1>
-<p class="sub">{{ yo.empresa.razon_social }}{% if yo.empresa.id_fiscal %} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}{% endif %}</p>
+<p class="sub">{{ yo.empresa.razon_social }}{% if yo.empresa.id_fiscal %} · {{ yo.empresa.id_fiscal_tipo }} {{ yo.empresa.id_fiscal }}{% endif %}</p>
 
 <div class="tarjeta">
   <h2>Tus claves</h2>

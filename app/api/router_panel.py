@@ -47,7 +47,6 @@ import threading
 import time
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -69,8 +68,7 @@ from app.api.models_multiempresa import (
     ROLES, CodigoVinculacion, Invitacion, Membresia, Usuario,
 )
 from app.api.models_webhook import Dispositivo, PagoDetectado
-from app.config import get_settings
-from app.services import celulares, cuenta_empresa, mi_plan
+from app.services import ayuda, celulares, cuenta_empresa, mi_plan
 from app.services.conciliacion import (
     PagoNoEncontrado, PagoYaUsado, consultar_pago, marcar_usado_panel, serializar_pago,
 )
@@ -139,7 +137,9 @@ def reiniciar_limites_panel() -> None:
 def _membresias_activas(db: Session, usuario_id: int) -> list[Membresia]:
     return (
         db.query(Membresia)
-        .filter(Membresia.usuario_id == usuario_id, Membresia.activo == True)  # noqa: E712
+        .join(Empresa, Empresa.id == Membresia.empresa_id)
+        .filter(Membresia.usuario_id == usuario_id, Membresia.activo == True,  # noqa: E712
+                Empresa.archivada_en.is_(None))                                # las archivadas no se ofrecen
         .order_by(Membresia.id)
         .all()
     )
@@ -269,9 +269,8 @@ def es_vista_app(request: Request | None) -> bool:
     return request is not None and (request.url.path + "/").startswith("/panel/app/")
 
 
-def enlace_ayuda(empresa: Empresa) -> str:
-    nombre = empresa.nombre_comercial or empresa.razon_social
-    return f"{get_settings().whatsapp_link}?text={quote(f'Hola, necesito ayuda con PagoOK ({nombre})', safe='')}"
+def enlace_ayuda(usuario: Usuario, empresa: Empresa) -> str:
+    return ayuda.enlace(usuario.nombre, empresa.nombre_comercial or empresa.razon_social, empresa.id)
 
 
 def _yo(ctx: SesionCtx, db: Session, request: Request | None = None) -> dict:
@@ -284,7 +283,8 @@ def _yo(ctx: SesionCtx, db: Session, request: Request | None = None) -> dict:
             "id": ctx.empresa.id, "slug": ctx.empresa.slug,
             "nombre": ctx.empresa.nombre_comercial or ctx.empresa.razon_social,
             "razon_social": ctx.empresa.razon_social, "id_fiscal": ctx.empresa.id_fiscal,
-            "id_fiscal_tipo": ctx.empresa.id_fiscal_tipo, "pais": ctx.empresa.pais_codigo,
+            "id_fiscal_tipo": ctx.empresa.id_fiscal_tipo or ("RUC" if (ctx.empresa.pais_codigo or "PE") == "PE" else "N.º"),
+            "pais": ctx.empresa.pais_codigo,
         },
         "rol": ctx.rol,
         "rol_etiqueta": ETIQUETA_ROL.get(ctx.rol, ctx.rol),
@@ -293,7 +293,7 @@ def _yo(ctx: SesionCtx, db: Session, request: Request | None = None) -> dict:
         "usa_planes": dueno and cuenta_empresa.usa_planes(ctx.empresa),
         "puede_pagar": dueno and cuenta_empresa.motivo_sin_pago(ctx.empresa, ctx.estado_cuenta) is None,
         "avanzado": bool(ctx.empresa.panel_avanzado),
-        "ayuda": enlace_ayuda(ctx.empresa),
+        "ayuda": enlace_ayuda(ctx.usuario, ctx.empresa),
         "solo_lectura": ctx.bloqueada,
         "varias_empresas": len(_empresas_de(db, ctx.usuario.id)) > 1,
     }

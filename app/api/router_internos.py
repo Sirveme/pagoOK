@@ -64,7 +64,7 @@ def _verificar_acceso_dueno(slug: str, request: Request, db: Session) -> Empresa
         return acceso_por_sesion_o_legacy(slug, request, db, "administrar")
 
     empresa = _obtener_empresa_por_slug(db, slug)
-    if empresa is None:
+    if empresa is None or empresa.archivada_en is not None:
         raise HTTPException(404, "Empresa no encontrada")
 
     token = request.headers.get("x-device-token")
@@ -505,7 +505,7 @@ def _html_lista_movimientos(slug: str, nombre_empresa: str, tipo: str, inicio: s
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITULO__ · __NOMBRE__ · pagoOK</title>
 <meta name="theme-color" content="#160C26">
-<link rel="stylesheet" href="/static/panel/panel.css?v=26">
+<link rel="stylesheet" href="/static/panel/panel.css?v=27">
 </head>
 <body class="ancha"><div class="cont">
   <a class="volver" href="__INICIO__">← Volver al inicio</a>

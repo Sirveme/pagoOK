@@ -5,6 +5,9 @@
   GET  /api/v1/admin/cuentas                      JSON (cookie o X-Admin-Token)
   POST /api/v1/admin/empresas/{id}/contrato       {"activo": true|false}  Cobro por contrato
   POST /api/v1/admin/empresas/{id}/avanzado       {"activo": true|false}  Panel avanzado
+  POST /api/v1/admin/empresas/{id}/interna        {"activo": true|false}  Interna (fuera de cifras)
+  POST /api/v1/admin/empresas/{id}/archivada      {"activo": true|false}  Archivar / Recuperar
+  GET  /admin/cuentas?ver=archivadas              las archivadas, con «Recuperar»
   GET  /api/v1/admin/promociones
   POST /api/v1/admin/promociones                  {texto, imagen_base64, inicio, fin}
   POST /api/v1/admin/promociones/{id}/activa      {"activo": true|false}
@@ -54,9 +57,12 @@ def _empresa(db: Session, empresa_id: int) -> Empresa:
 # CUENTAS
 # =============================================================
 
-def _cuentas(db: Session) -> dict:
-    filas = []
+def _cuentas(db: Session, archivadas: bool = False) -> dict:
+    filas, cuantas_archivadas = [], 0
     for e in db.query(Empresa).order_by(Empresa.id):
+        cuantas_archivadas += cuenta_empresa.archivada(e)
+        if cuenta_empresa.archivada(e) != archivadas:
+            continue
         fijo = cuenta_empresa.nunca_vence(e)
         filas.append({
             "id": e.id, "nombre": e.nombre_comercial or e.razon_social, "razon_social": e.razon_social,
@@ -64,16 +70,19 @@ def _cuentas(db: Session) -> dict:
             "sin_vencimiento": (e.estado_cuenta == cuenta_empresa.ACTIVA and e.plan_hasta is None
                                 and not cuenta_empresa.por_contrato(e)),
             "ve_pagar": cuenta_empresa.motivo_sin_pago(e) is None, "contrato": cuenta_empresa.por_contrato(e),
-            "contrato_fijo": fijo, "avanzado": bool(e.panel_avanzado),
+            "contrato_fijo": fijo, "avanzado": bool(e.panel_avanzado), "interna": bool(e.es_interna),
+            "archivable": not (cuenta_empresa.es_principal(e) or e.es_cuenta_revision),
+            "archivada": f"{cuenta_empresa._aware(e.archivada_en).astimezone(cuenta_empresa.TZ_LIMA):%d/%m/%Y}"
+                         if e.archivada_en else None,
         })
-    return {"cuentas": filas}
+    return {"cuentas": filas, "ver_archivadas": archivadas, "archivadas": cuantas_archivadas}
 
 
 @router.get("/api/v1/admin/cuentas")
-def cuentas_json(request: Request, x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+def cuentas_json(request: Request, ver: str = "", x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
                  db: Session = Depends(get_db)):
     _autorizar(request, x_admin_token)
-    return _cuentas(db)
+    return _cuentas(db, ver == "archivadas")
 
 
 @router.post("/api/v1/admin/empresas/{empresa_id}/contrato")
@@ -101,6 +110,33 @@ def cambiar_avanzado(empresa_id: int, request: Request, payload: dict = Body(...
     db.commit()
     auditar(request, x_admin_token, "cuenta: panel avanzado", empresa=empresa_id, activo=activo)
     return {"ok": True, "avanzado": activo}
+
+
+@router.post("/api/v1/admin/empresas/{empresa_id}/interna")
+def cambiar_interna(empresa_id: int, request: Request, payload: dict = Body(...),
+                    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+                    db: Session = Depends(get_db)):
+    _autorizar(request, x_admin_token)
+    activo = _activo(payload)
+    _empresa(db, empresa_id).es_interna = activo
+    db.commit()
+    auditar(request, x_admin_token, "cuenta: interna", empresa=empresa_id, activo=activo)
+    return {"ok": True, "interna": activo}
+
+
+@router.post("/api/v1/admin/empresas/{empresa_id}/archivada")
+def cambiar_archivada(empresa_id: int, request: Request, payload: dict = Body(...),
+                      x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+                      db: Session = Depends(get_db)):
+    _autorizar(request, x_admin_token)
+    activo, e = _activo(payload), _empresa(db, empresa_id)
+    try:
+        cuenta_empresa.archivar(e, activo)
+    except cuenta_empresa.CuentaError as exc:
+        raise HTTPException(409, str(exc))
+    db.commit()
+    auditar(request, x_admin_token, "cuenta: " + ("archivada" if activo else "recuperada"), empresa=empresa_id)
+    return {"ok": True, "archivada": activo}
 
 
 # =============================================================
@@ -219,8 +255,10 @@ def _pagina(request: Request, db: Session, ruta: str, titulo: str, cuerpo: str, 
 
 
 @router.get("/admin/cuentas", response_class=HTMLResponse)
-def cuentas_html(request: Request, db: Session = Depends(get_db)):
-    return _pagina(request, db, "/admin/cuentas", "Cuentas", _CUENTAS, _cuentas)
+def cuentas_html(request: Request, ver: str = "", db: Session = Depends(get_db)):
+    archivadas = ver == "archivadas"
+    return _pagina(request, db, "/admin/cuentas" + ("?ver=archivadas" if archivadas else ""),
+                   "Cuentas archivadas" if archivadas else "Cuentas", _CUENTAS, lambda d: _cuentas(d, archivadas))
 
 
 @router.get("/admin/promociones", response_class=HTMLResponse)
@@ -264,15 +302,36 @@ async function mandar(url, cuerpo) {
 }
 """
 
-_CUENTAS = """<p class="sub">Cobro por contrato: proyectos a medida que se cobran por su propio proyecto. No ven Pagar ni «Mi plan», nunca vencen por plan y no cuentan en la prueba social ni en las ventas. Panel avanzado: muestra Clave API, Correo del banco y «Marcar usado»; el dueño también lo puede cambiar.</p>
+_CUENTAS = """<p class="sub" id="explica"></p>
+  <p class="sub"><a id="otraVista" href="#"></a></p>
   <div class="tabla-scroll"><table id="tabla"></table></div>
 <script>""" + _JS + """
+const ARCH = datos.ver_archivadas;
+document.getElementById("explica").textContent = ARCH
+  ? "Archivadas: nadie entra, sus celulares y claves API no sirven y no salen en estadísticas, ventas, prueba social ni /testers. No se borró nada: «Recuperar» la deja como estaba."
+  : "Cobro por contrato: proyectos a medida que se cobran por su propio proyecto; no ven Pagar ni «Mi plan» y nunca vencen por plan. Interna: de PagoOK, para pruebas; queda fuera de estadísticas, ventas, prueba social y /testers. Panel avanzado: muestra Clave API, Correo del banco y «Marcar usado»; el dueño también lo puede cambiar. Archivar: corta el acceso y la saca de las cifras, sin borrar nada.";
+const otra = document.getElementById("otraVista");
+otra.href = ARCH ? "/admin/cuentas" : "/admin/cuentas?ver=archivadas";
+otra.textContent = ARCH ? "← Volver a las cuentas" : "Ver archivadas (" + datos.archivadas + ")";
 const casilla = (c, campo, fijo) => '<label class="si"><input type="checkbox" ' + (c[campo] ? "checked " : "") + (fijo ? "disabled " : "") +
   'onchange="cambiar(this,' + c.id + ",'" + campo + '\\')">' + (c[campo] ? "Sí" : "No") + "</label>";
-document.getElementById("tabla").innerHTML = "<thead><tr><th>Empresa</th><th>Cuenta</th><th>Ve Pagar</th><th>Cobro por contrato</th><th>Panel avanzado</th></tr></thead><tbody>" +
-  datos.cuentas.map(c => "<tr><td>" + esc(c.nombre) + "<small>" + (c.razon_social !== c.nombre ? esc(c.razon_social) + " · " : "") + esc(c.id_fiscal || "sin RUC") + "</small></td>" +
-    "<td>" + esc(c.cuenta) + (c.sin_vencimiento ? "<small>sin vencimiento</small>" : "") + "</td><td>" + (c.ve_pagar ? "Sí" : '<span class="mute">No</span>') + "</td>" +
-    "<td>" + casilla(c, "contrato", c.contrato_fijo) + "</td><td>" + casilla(c, "avanzado", false) + "</td></tr>").join("") + "</tbody>";
+const empresa = c => esc(c.nombre) + "<small>" + (c.razon_social !== c.nombre ? esc(c.razon_social) + " · " : "") + esc(c.id_fiscal || "sin RUC") + "</small>";
+const boton = (c, si, texto) => "<button type='button' onclick='archivar(" + c.id + "," + si + ")'>" + texto + "</button>";
+document.getElementById("tabla").innerHTML = ARCH
+  ? "<thead><tr><th>Empresa</th><th>Archivada el</th><th></th></tr></thead><tbody>" +
+    (datos.cuentas.map(c => "<tr><td>" + empresa(c) + "</td><td>" + esc(c.archivada) + "</td><td>" + boton(c, false, "Recuperar") + "</td></tr>").join("") ||
+     "<tr><td colspan='3' class='vacio'>No hay cuentas archivadas.</td></tr>") + "</tbody>"
+  : "<thead><tr><th>Empresa</th><th>Cuenta</th><th>Ve Pagar</th><th>Cobro por contrato</th><th>Interna</th><th>Panel avanzado</th><th></th></tr></thead><tbody>" +
+    datos.cuentas.map(c => "<tr><td>" + empresa(c) + "</td>" +
+      "<td>" + esc(c.cuenta) + (c.sin_vencimiento ? "<small>sin vencimiento</small>" : "") + "</td><td>" + (c.ve_pagar ? "Sí" : '<span class="mute">No</span>') + "</td>" +
+      "<td>" + casilla(c, "contrato", c.contrato_fijo) + "</td><td>" + casilla(c, "interna", false) + "</td><td>" + casilla(c, "avanzado", false) + "</td>" +
+      "<td>" + (c.archivable ? boton(c, true, "Archivar") : "") + "</td></tr>").join("") + "</tbody>";
+async function archivar(id, si) {
+  const nombre = datos.cuentas.find(c => c.id === id).nombre;
+  const aviso = si ? "¿Archivar " + nombre + "? Nadie podrá entrar, sus celulares y claves API dejan de servir y sale de las cifras. No se borra nada; la recuperas desde «Ver archivadas»."
+                   : "¿Recuperar " + nombre + "? Vuelve a funcionar como antes de archivarla.";
+  if (confirm(aviso) && await mandar("/api/v1/admin/empresas/" + id + "/archivada", { activo: si })) location.reload();
+}
 async function cambiar(el, id, campo) {
   const nombre = datos.cuentas.find(c => c.id === id).nombre;
   const aviso = campo !== "contrato" ? "" : el.checked

@@ -269,6 +269,7 @@ def vista_testers(request: Request, db: Session = Depends(get_db)):
         .filter(Empresa.visible_en_testers == True)
         .filter(Empresa.activa == True)
         .filter(Empresa.es_cuenta_revision == False)  # la cuenta de revisión no se muestra
+        .filter(Empresa.es_interna == False, Empresa.archivada_en.is_(None))  # noqa: E712  ni internas ni archivadas
         .order_by(Empresa.creada_en.asc())
         .all()
     )

@@ -61,7 +61,9 @@ def resolver_dispositivo(db: Session, token: str | None) -> Dispositivo:
         raise HTTPException(401, "Falta header X-Device-Token")
     disp = (
         db.query(Dispositivo)
-        .filter(Dispositivo.token == token, Dispositivo.activo == True)  # noqa: E712
+        .join(Empresa, Empresa.id == Dispositivo.empresa_id)
+        .filter(Dispositivo.token == token, Dispositivo.activo == True,  # noqa: E712
+                Empresa.archivada_en.is_(None))                        # archivada: no sirve
         .first()
     )
     if not disp:
@@ -164,7 +166,7 @@ def sesion_opcional(request: Request, db: Session) -> SesionCtx | None:
     if memb is None:
         return None
     empresa = db.get(Empresa, ses.empresa_id)
-    if empresa is None:
+    if empresa is None or cuenta_empresa.archivada(empresa):
         return None
     estado = cuenta_empresa.refrescar_estado(db, empresa)
     return SesionCtx(usuario=usuario, empresa=empresa, rol=memb.rol, sesion=ses, estado_cuenta=estado)

@@ -597,7 +597,7 @@ class TestEliminarConCelular(Base_):
         from app.api.models_privacidad import SolicitudEliminacion
         pagina = self.c.get("/eliminar-cuenta").text
         self.assertIn("Con mi número de celular (desde la app)", pagina)
-        self.assertIn("Con el RUC o identificador fiscal de mi negocio", pagina)
+        self.assertIn("Con el RUC de mi negocio", pagina)
         r = self._solicitar(celular="955 555 555")
         self.assertEqual(r.status_code, 200, r.text)
         s = self.db.query(SolicitudEliminacion).one()

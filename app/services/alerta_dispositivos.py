@@ -181,7 +181,8 @@ def _destinatario(db, empresa: Empresa) -> Optional[Usuario]:
 
 
 def _excluida(empresa: Empresa) -> bool:
-    return bool(getattr(empresa, "es_cuenta_revision", False)) or (empresa.slug or "").lower() == "revision-play"
+    return (bool(getattr(empresa, "es_cuenta_revision", False)) or (empresa.slug or "").lower() == "revision-play"
+            or getattr(empresa, "archivada_en", None) is not None)
 
 
 def _ultimo_intento(db, dispositivo_id: int, resultado: str) -> Optional[datetime]:

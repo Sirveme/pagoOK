@@ -2,16 +2,17 @@
 {% block titulo %}Eliminar cuenta{% endblock %}
 {% block contenido %}
 <h1>Descargar y eliminar tus datos</h1>
-<p class="sub">{{ yo.empresa.razon_social }}{% if yo.empresa.id_fiscal %} · {{ yo.empresa.id_fiscal_tipo or 'ID' }} {{ yo.empresa.id_fiscal }}{% endif %}</p>
+<p class="sub">{{ yo.empresa.razon_social }}{% if yo.empresa.id_fiscal %} · {{ yo.empresa.id_fiscal_tipo }} {{ yo.empresa.id_fiscal }}{% endif %}</p>
 
 {% if not permitida %}
-<div class="aviso vencida">Esta empresa es de demostración o la principal de PagoOK y no se puede eliminar desde aquí.</div>
+<div class="aviso vencida">Esta cuenta es de demostración o la principal de PagoOK y no se puede eliminar desde aquí.</div>
 {% else %}
 <div id="zona">
   <div class="tarjeta">
     <h2>1. Descarga tus datos</h2>
-    <p class="mute">Un archivo ZIP con la empresa, los celulares, los ingresos, los egresos, tu equipo y las credenciales API
-       (solo nombre y fecha; nunca las claves). Se abre en Excel.</p>
+    <p class="mute">Un archivo comprimido con tablas que se abren en Excel: los datos de tu cuenta, tus celulares,
+       los pagos que PagoOK registró en tu cuenta, los gastos que anotaste (si anotaste alguno), tu equipo y las
+       conexiones con otros sistemas, si las usas (solo el nombre y la fecha, nunca las claves).</p>
     <a class="btn" href="/api/v1/panel/exportar" onclick="setTimeout(() => marcarDescarga(true), 800)">Descargar mis datos</a>
     <label style="margin-top:14px"><input type="checkbox" id="sinDescarga" class="casilla" onchange="actualizar()">
       No necesito descargar mis datos</label>
@@ -19,8 +20,10 @@
 
   <div class="tarjeta">
     <h2>2. Elimina todo</h2>
-    <p class="mute">Se borran los pagos, egresos, notificaciones, celulares (dejan de funcionar), webhooks, API keys,
-       tu equipo y las sesiones. <b>No se puede deshacer.</b></p>
+    <p class="mute">Se borran los datos de tu cuenta, los pagos que PagoOK registró en tu cuenta, los gastos que anotaste
+       (si anotaste alguno), los avisos de pago que leyó tu celular, tus celulares vinculados (dejan de funcionar), las
+       conexiones con otros sistemas, si las usas, y tu equipo. Tu sesión se cierra en todos tus equipos.
+       <b>No se puede deshacer.</b></p>
     <label for="frase">Para confirmar, escribe exactamente: <b>{{ frase }}</b></label>
     <input id="frase" autocomplete="off" oninput="actualizar()">
     <button class="btn" id="btnEliminar" disabled onclick="eliminar()">Eliminar mis datos</button>

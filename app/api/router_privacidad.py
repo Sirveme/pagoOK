@@ -197,8 +197,8 @@ def crear_solicitud(request: Request, payload: dict = Body(...), db: Session = D
             raise HTTPException(400, "Revisa el número de celular con el que te registraste.")
         contacto = contacto or celular
     if pais not in {p for p, _ in PAISES_FORM} or not (id_fiscal or celular) or not nombre or not contacto:
-        raise HTTPException(400, "Completa país, identificador fiscal o celular, nombre y un celular o correo "
-                                 "de contacto.")
+        raise HTTPException(400, "Completa el país, el RUC o el celular, tu nombre y un celular o correo "
+                                 "para contactarte.")
 
     ip_hash = hash_codigo(_ip(request), "solicitud_eliminacion")
     hace_un_dia = datetime.now(timezone.utc) - timedelta(days=1)
@@ -252,7 +252,7 @@ def eliminar_mis_datos(
     db: Session = Depends(get_db),
 ):
     if not eliminacion.eliminacion_permitida(ctx.empresa):
-        raise HTTPException(403, "Esta empresa no se puede eliminar.")
+        raise HTTPException(403, "Esta cuenta no se puede eliminar.")
     if payload.get("frase") != eliminacion.FRASE_CONFIRMACION:
         raise HTTPException(400, "Escribe la frase exactamente como aparece para confirmar.")
     descarga = payload.get("descarga")
@@ -268,7 +268,7 @@ def eliminar_mis_datos(
         db.commit()
     except eliminacion.EliminacionProhibida:
         db.rollback()
-        raise HTTPException(403, "Esta empresa no se puede eliminar.")
+        raise HTTPException(403, "Esta cuenta no se puede eliminar.")
     except Exception:
         db.rollback()
         logger.exception("Error eliminando una empresa (autoservicio); no se borró nada")

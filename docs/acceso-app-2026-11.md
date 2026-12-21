@@ -56,12 +56,22 @@ Sin `pais`, devuelve todos los países (para el selector):
               "incluye": "Taxi, mototaxi, transporte público", "icono": "local_taxi", "color": "#F59E0B"}],
   "autoregistro_activo": true,
   "prueba_dias": 14,
-  "otp": {"canal": "whatsapp", "digitos": 6, "vence_en_seg": 300}
+  "otp": {"canal": "whatsapp", "digitos": 6, "vence_en_seg": 300},
+  "ayuda_whatsapp": "51967317946",
+  "ayuda_whatsapp_mensaje": "Hola, soy {usuario}, de {negocio} (cuenta {cuenta}). Necesito ayuda con PagoOK."
 }
 ```
 
 Con `?pais=PE`, devuelve el objeto de ese país al primer nivel más `rubros`,
-`autoregistro_activo`, `prueba_dias` y `otp`.
+`autoregistro_activo`, `prueba_dias`, `otp`, `ayuda_whatsapp` y `ayuda_whatsapp_mensaje`.
+
+- **Ayuda por WhatsApp** (2026-12): `ayuda_whatsapp` es el número de soporte (solo dígitos,
+  con código de país; sale de la variable `PAGOOK_AYUDA_WHATSAPP`). El botón abre
+  `https://wa.me/<ayuda_whatsapp>?text=<mensaje>`, con el mensaje armado desde
+  `ayuda_whatsapp_mensaje`: `{usuario}` = nombre de quien usa la app, `{negocio}` = nombre
+  del negocio, `{cuenta}` = id de la empresa. Sin nombre de usuario:
+  «Hola, soy de {negocio} (cuenta {cuenta}). Necesito ayuda con PagoOK.» Codifica el texto
+  para URL. Si el campo no llega (servidor viejo), usa `51967317946`.
 
 - **Países hoy:** PE, BO, CO, EC, MX, CL.
 - **Rubros**, en este orden. Cada uno trae `clave`, `nombre`, `incluye` (texto de ayuda bajo el nombre), `icono` (nombre de Material Symbols) y `color` (hex):

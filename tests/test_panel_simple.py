@@ -451,8 +451,8 @@ class TestAyudaYApp(Panel):
             enlace = re.search(r'class="btn whatsapp ancho" href="([^"]+)"[^>]*>([^<]+)<', self.inicio(ruta))
             self.assertEqual(enlace[2], "Ayuda por WhatsApp")
             url = urlsplit(enlace[1])
-            self.assertEqual((url.netloc, parse_qs(url.query)),
-                             ("wa.me", {"text": ["Hola, necesito ayuda con PagoOK (Café & Té <Ñ>)"]}))
+            texto = f"Hola, soy Dueño Bodega Rosa, de Café & Té <Ñ> (cuenta {self.cliente.id}). Necesito ayuda con PagoOK."
+            self.assertEqual((url.netloc, url.path, parse_qs(url.query)), ("wa.me", "/51967317946", {"text": [texto]}))
 
     def test_la_vista_de_la_app_no_habla_de_planes(self):
         self._equipo(self.cliente)

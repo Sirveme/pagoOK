@@ -66,10 +66,32 @@ def es_principal(empresa) -> bool:
     return (empresa.slug or "").lower() == SLUG_PRINCIPAL
 
 
+# PagoOK Demo: la demostración de la ficha de Google Play. No ve Pagar.
+SLUGS_DEMO_FIJOS = {"demo-revision"}
+
+
+def es_demo(empresa) -> bool:
+    return (empresa.slug or "").lower() in SLUGS_DEMO_FIJOS
+
+
 def nunca_vence(empresa) -> bool:
-    """Cuentas que siempre están activas: perusistemas y la cuenta de revisión
-    de Google Play (es_cuenta_revision)."""
-    return es_principal(empresa) or bool(getattr(empresa, "es_cuenta_revision", False))
+    """Cuentas que siempre están activas: perusistemas, la cuenta de revisión
+    de Google Play (es_cuenta_revision) y PagoOK Demo."""
+    return es_principal(empresa) or bool(getattr(empresa, "es_cuenta_revision", False)) or es_demo(empresa)
+
+
+def archivada(empresa) -> bool:
+    return getattr(empresa, "archivada_en", None) is not None
+
+
+def archivar(empresa, si: bool, ahora: datetime | None = None) -> None:
+    """Archivar no borra nada: corta el acceso y la saca de las cifras. Se recupera tal cual."""
+    if si and (es_principal(empresa) or bool(getattr(empresa, "es_cuenta_revision", False))):
+        raise CuentaError("Esta cuenta no se puede archivar.")
+    if si and not archivada(empresa):
+        empresa.archivada_en = ahora or datetime.now(timezone.utc)
+    elif not si:
+        empresa.archivada_en = None
 
 
 def por_contrato(empresa) -> bool:

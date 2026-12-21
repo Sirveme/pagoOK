@@ -140,6 +140,11 @@ class Empresa(Base):
     cobro_contrato = Column(Boolean, nullable=False, default=False, server_default="false")
     # Panel con Clave API, Correo del banco y «Marcar usado».
     panel_avanzado = Column(Boolean, nullable=False, default=False, server_default="false")
+    # Archivada (/admin/cuentas → Archivadas): nadie entra, sus celulares y claves no
+    # sirven y no sale en estadísticas, ventas, prueba social ni /testers. No borra nada.
+    archivada_en = Column(DateTime(timezone=True))
+    # Interna (de PagoOK, para pruebas): fuera de estadísticas, ventas, prueba social y /testers.
+    es_interna = Column(Boolean, nullable=False, default=False, server_default="false")
     creada_en = Column(DateTime, server_default=func.now())
     actualizada_en = Column(DateTime, server_default=func.now())
 

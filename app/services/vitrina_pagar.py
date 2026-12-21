@@ -102,7 +102,7 @@ def testimonio() -> dict | None:
 # =============================================================
 
 def _es_cliente_real() -> tuple:
-    """Filtros sobre Empresa. Quedan fuera: cortesía, cobro por contrato, demo y revisión, los
+    """Filtros sobre Empresa. Quedan fuera: cortesía, cobro por contrato, internas, archivadas, demo y revisión, los
     números de CELULARES_PRUEBA y las empresas de Duilio (las que tienen el
     mismo dueño que perusistemas)."""
     duenos_principal = (
@@ -114,6 +114,8 @@ def _es_cliente_real() -> tuple:
                or_(Usuario.id.in_(duenos_principal), Usuario.celular.in_([f"+{c}" for c in celulares_prueba()]))))
     return (Empresa.estado_cuenta != cuenta_empresa.CORTESIA,
             Empresa.cobro_contrato == False,  # noqa: E712
+            Empresa.es_interna == False,  # noqa: E712
+            Empresa.archivada_en.is_(None),
             Empresa.es_cuenta_revision == False,  # noqa: E712
             func.lower(Empresa.slug).notin_(slugs_excluidos()),
             Empresa.id.notin_(propias))
