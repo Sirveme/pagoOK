@@ -160,6 +160,27 @@ class TestAyuda(Panel):
             self.assertNotIn(t, ayuda.PLANTILLA.replace("PagoOK", ""))
 
 
+class TestCuposDeTesters(Panel):
+    def cupos(self):
+        html = TestClient(app).get("/testers").text
+        return re.search(r"(\d+) <small>/ 50 cupos", html)[1], re.search(r"(\d+) negocios? ya est", html)[1]
+
+    def test_con_datos_reales(self):
+        # Base: Taxi Juan y Bodega Rosa, dos clientes reales.
+        self.assertEqual(self.cupos(), ("48", "2"))
+        otra = self._empresa("otra", "Otra", "+51933333333")
+        self.assertEqual(self.cupos(), ("47", "3"))
+        self._empresa("perusistemas", "Peru Sistemas", "+51955555555")    # PagoOK mismo: no cuenta
+        self.assertEqual(self.cupos(), ("47", "3"))
+        otra.es_interna = True
+        self.cliente.archivada_en = self.ahora
+        self.db.commit()
+        self.assertEqual(self.cupos(), ("49", "1"))
+        html = TestClient(app).get("/testers").text
+        self.assertIn("1 negocio ya está adentro", html)
+        self.assertIn("Quedan 49 cupos en la beta gratuita", html)
+
+
 class TestTextos(Panel):
     def test_un_solo_amarillo_en_el_menu(self):
         css = open("static/panel/panel.css", encoding="utf-8").read()

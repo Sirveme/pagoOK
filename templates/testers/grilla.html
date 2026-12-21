@@ -1095,15 +1095,15 @@
             {{ cupos_disponibles }} <small>/ {{ cupos_total }} cupos</small>
         </div>
         <div class="cupos-mensaje">
-            Quedan solo {{ cupos_disponibles }} cupos en la beta gratuita
+            {{ 'Queda' if cupos_disponibles == 1 else 'Quedan' }} {{ cupos_disponibles }} {{ 'cupo' if cupos_disponibles == 1 else 'cupos' }} en la beta gratuita
         </div>
         <div class="barra-progreso">
             <div class="barra-progreso-fill"
-                 style="width: {{ ((cupos_total - cupos_disponibles) / cupos_total * 100) | round }}%;">
+                 style="width: {{ ((([negocios_adentro, cupos_total] | min) / cupos_total * 100) | round(0) | int) }}%;">
             </div>
         </div>
         <div style="font-size: 12px; opacity: 0.7;">
-            {{ cupos_total - cupos_disponibles }} negocios ya están adentro
+            {{ negocios_adentro }} {{ 'negocio ya está adentro' if negocios_adentro == 1 else 'negocios ya están adentro' }}
         </div>
     </div>
 </section>

@@ -261,6 +261,17 @@ def api_demo_buscar(slug: str, payload: dict = Body(...)):
 # PÁGINA PÚBLICA /testers (grilla de empresas)
 # ============================================================
 
+CUPOS_BETA = 50
+
+
+def negocios_en_beta(db) -> int:
+    """Empresas activas que usan PagoOK de verdad: el mismo filtro de las estadísticas
+    (fuera internas, archivadas, demo, revisión y perusistemas). Sin redondear ni inflar."""
+    from app.services.metricas_testers import empresa_excluida
+    return sum(1 for e in db.query(Empresa).filter(Empresa.activa == True).all()  # noqa: E712
+               if not empresa_excluida(e))
+
+
 @router.get("/testers", response_class=HTMLResponse)
 def vista_testers(request: Request, db: Session = Depends(get_db)):
     """Página pública con grilla de empresas que usan pagoOK."""
@@ -315,9 +326,10 @@ def vista_testers(request: Request, db: Session = Depends(get_db)):
     context = {
         "request": request,
         "empresas": resumen,
-        # CONFIG: ajustar manualmente conforme entren testers
-        "cupos_total": 50,
-        "cupos_disponibles": 47,
+        # Datos reales: negocios dentro de la beta (sin internas, archivadas, demo ni revisión).
+        "cupos_total": CUPOS_BETA,
+        "cupos_disponibles": max(0, CUPOS_BETA - (adentro := negocios_en_beta(db))),
+        "negocios_adentro": adentro,
         "wa_numero": "51967317946",
         "wa_mensaje_invitacion": (
             "Hola, quiero ser tester de pagoOK.\n\n"
