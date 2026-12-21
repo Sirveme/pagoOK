@@ -58,19 +58,26 @@ Sin `pais`, devuelve todos los países (para el selector):
   "prueba_dias": 14,
   "otp": {"canal": "whatsapp", "digitos": 6, "vence_en_seg": 300},
   "ayuda_whatsapp": "51967317946",
-  "ayuda_whatsapp_mensaje": "Hola, soy {usuario}, de {negocio} (cuenta {cuenta}). Necesito ayuda con PagoOK."
+  "ayuda_whatsapp_mensaje": "Hola, soy {usuario}, escribo de {negocio} (cuenta {cuenta}) y necesito ayuda con PagoOK.",
+  "ayuda_whatsapp_mensajes": {
+    "con_usuario": "Hola, soy {usuario}, escribo de {negocio} (cuenta {cuenta}) y necesito ayuda con PagoOK.",
+    "sin_usuario": "Hola, escribo de {negocio} (cuenta {cuenta}) y necesito ayuda con PagoOK.",
+    "sin_usuario_ni_cuenta": "Hola, escribo de {negocio} y necesito ayuda con PagoOK."
+  }
 }
 ```
 
 Con `?pais=PE`, devuelve el objeto de ese país al primer nivel más `rubros`,
-`autoregistro_activo`, `prueba_dias`, `otp`, `ayuda_whatsapp` y `ayuda_whatsapp_mensaje`.
+`autoregistro_activo`, `prueba_dias`, `otp`, `ayuda_whatsapp`, `ayuda_whatsapp_mensaje` y `ayuda_whatsapp_mensajes`.
 
 - **Ayuda por WhatsApp** (2026-12): `ayuda_whatsapp` es el número de soporte (solo dígitos,
   con código de país; sale de la variable `PAGOOK_AYUDA_WHATSAPP`). El botón abre
-  `https://wa.me/<ayuda_whatsapp>?text=<mensaje>`, con el mensaje armado desde
-  `ayuda_whatsapp_mensaje`: `{usuario}` = nombre de quien usa la app, `{negocio}` = nombre
-  del negocio, `{cuenta}` = id de la empresa. Sin nombre de usuario:
-  «Hola, soy de {negocio} (cuenta {cuenta}). Necesito ayuda con PagoOK.» Codifica el texto
+  `https://wa.me/<ayuda_whatsapp>?text=<mensaje>`. `{usuario}` = nombre de quien usa la app,
+  `{negocio}` = nombre del negocio, `{cuenta}` = id de la empresa. `ayuda_whatsapp_mensajes`
+  trae las tres variantes, las mismas que usa el panel: `con_usuario`, `sin_usuario` y
+  `sin_usuario_ni_cuenta`; usa la que corresponda a los datos que tengas.
+  `ayuda_whatsapp_mensaje` sigue llegando, igual a `con_usuario`, para versiones viejas de la
+  app. El nombre del negocio nunca va seguido de un punto («E.I.R.L..»). Codifica el texto
   para URL. Si el campo no llega (servidor viejo), usa `51967317946`.
 
 - **Países hoy:** PE, BO, CO, EC, MX, CL.

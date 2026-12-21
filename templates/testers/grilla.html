@@ -1102,9 +1102,11 @@
                  style="width: {{ ((([negocios_adentro, cupos_total] | min) / cupos_total * 100) | round(0) | int) }}%;">
             </div>
         </div>
+        {% if negocios_adentro %}
         <div style="font-size: 12px; opacity: 0.7;">
             {{ negocios_adentro }} {{ 'negocio ya está adentro' if negocios_adentro == 1 else 'negocios ya están adentro' }}
         </div>
+        {% endif %}
     </div>
 </section>
 

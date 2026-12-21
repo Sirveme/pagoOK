@@ -15,9 +15,17 @@ from urllib.parse import quote
 logger = logging.getLogger("pagook")
 
 NUMERO_POR_DEFECTO = "51967317946"
-# Para la app: reemplaza {usuario}, {negocio} y {cuenta} (el id de la empresa).
-PLANTILLA = "Hola, soy {usuario}, de {negocio} (cuenta {cuenta}). Necesito ayuda con PagoOK."
-PLANTILLA_SIN_NOMBRE = "Hola, soy de {negocio} (cuenta {cuenta}). Necesito ayuda con PagoOK."
+# Las tres variantes que usan la app y el panel: {usuario}, {negocio} y {cuenta}
+# (el id de la empresa). El nombre del negocio nunca va pegado a un punto: con
+# razones sociales como «E.I.R.L.» quedaría «E.I.R.L..».
+PLANTILLA = "Hola, soy {usuario}, escribo de {negocio} (cuenta {cuenta}) y necesito ayuda con PagoOK."
+PLANTILLA_SIN_USUARIO = "Hola, escribo de {negocio} (cuenta {cuenta}) y necesito ayuda con PagoOK."
+PLANTILLA_SIN_USUARIO_NI_CUENTA = "Hola, escribo de {negocio} y necesito ayuda con PagoOK."
+VARIANTES = {
+    "con_usuario": PLANTILLA,
+    "sin_usuario": PLANTILLA_SIN_USUARIO,
+    "sin_usuario_ni_cuenta": PLANTILLA_SIN_USUARIO_NI_CUENTA,
+}
 
 
 def numero() -> str:
@@ -31,13 +39,16 @@ def numero() -> str:
     return NUMERO_POR_DEFECTO
 
 
-def mensaje(usuario: str | None, negocio: str | None, cuenta: int) -> str:
+def mensaje(usuario: str | None, negocio: str | None, cuenta: int | None) -> str:
+    """Sin cuenta no hay variante con usuario: va la más corta."""
     usuario = " ".join((usuario or "").split())
     negocio = " ".join((negocio or "").split()) or "mi negocio"
+    if cuenta is None:
+        return PLANTILLA_SIN_USUARIO_NI_CUENTA.format(negocio=negocio)
     if usuario:
         return PLANTILLA.format(usuario=usuario, negocio=negocio, cuenta=cuenta)
-    return PLANTILLA_SIN_NOMBRE.format(negocio=negocio, cuenta=cuenta)
+    return PLANTILLA_SIN_USUARIO.format(negocio=negocio, cuenta=cuenta)
 
 
-def enlace(usuario: str | None, negocio: str | None, cuenta: int) -> str:
+def enlace(usuario: str | None, negocio: str | None, cuenta: int | None) -> str:
     return f"https://wa.me/{numero()}?text={quote(mensaje(usuario, negocio, cuenta), safe='')}"

@@ -47,9 +47,15 @@ Quien no tiene permiso para una página vuelve a `/panel/app`.
 
 ## 4. Ayuda por WhatsApp
 
-Está en el menú («Ayuda») y al final del Inicio («Ayuda por WhatsApp»). Abre `wa.me` con el número de soporte de PagoOK (variable `PAGOOK_AYUDA_WHATSAPP`) y este mensaje ya escrito:
+Está en el menú («Ayuda») y al final del Inicio («Ayuda por WhatsApp»). Abre `wa.me` con el número de soporte de PagoOK (variable `PAGOOK_AYUDA_WHATSAPP`) y uno de estos mensajes ya escritos:
 
-> Hola, soy [nombre del usuario], de [nombre del negocio] (cuenta [id]). Necesito ayuda con PagoOK.
+> Hola, soy [nombre del usuario], escribo de [nombre del negocio] (cuenta [id]) y necesito ayuda con PagoOK.
+>
+> Hola, escribo de [nombre del negocio] (cuenta [id]) y necesito ayuda con PagoOK. *(sin nombre de usuario)*
+>
+> Hola, escribo de [nombre del negocio] y necesito ayuda con PagoOK. *(sin usuario ni cuenta)*
+
+El nombre del negocio nunca va seguido de un punto, para que una razón social como «E.I.R.L.» no quede «E.I.R.L..».
 
 Para las pantallas propias de la app, el número y el mensaje llegan en `GET /api/v1/app/registro/config`: campos `ayuda_whatsapp` y `ayuda_whatsapp_mensaje` (ver [acceso-app-2026-11.md](acceso-app-2026-11.md)).
 

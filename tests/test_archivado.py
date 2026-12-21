@@ -15,6 +15,7 @@ from tests.test_panel_simple import Panel
 
 from app.api.models_cobro import OrdenPago
 from app.api.models_cuenta import CuentaApi, hash_api_key
+from app.api.models_multiempresa import Membresia
 from app.main import app
 from app.services import ayuda, cuenta_empresa as ce, metricas_testers, vitrina_pagar
 
@@ -142,13 +143,20 @@ class TestAyuda(Panel):
 
     def test_mensaje(self):
         self.assertEqual(ayuda.mensaje("  Rosa  Quispe ", "Bodega Rosa", 7),
-                         "Hola, soy Rosa Quispe, de Bodega Rosa (cuenta 7). Necesito ayuda con PagoOK.")
-        self.assertEqual(ayuda.mensaje(None, "Bodega Rosa", 7), "Hola, soy de Bodega Rosa (cuenta 7). Necesito ayuda con PagoOK.")
+                         "Hola, soy Rosa Quispe, escribo de Bodega Rosa (cuenta 7) y necesito ayuda con PagoOK.")
+        self.assertEqual(ayuda.mensaje(None, "Bodega Rosa", 7),
+                         "Hola, escribo de Bodega Rosa (cuenta 7) y necesito ayuda con PagoOK.")
+        self.assertEqual(ayuda.mensaje("Rosa", "Bodega Rosa", None), "Hola, escribo de Bodega Rosa y necesito ayuda con PagoOK.")
+        # Nunca un punto pegado al nombre del negocio.
+        for usuario, cuenta in (("Rosa", 7), (None, 7), (None, None)):
+            self.assertNotIn("..", ayuda.mensaje(usuario, "Comercial Rosa E.I.R.L.", cuenta))
+        for plantilla in ayuda.VARIANTES.values():
+            self.assertNotIn("{negocio}.", plantilla)
         self._usuario(self.cliente).nombre = "  "
         self.db.commit()
         url = re.search(r'class="btn whatsapp ancho" href="([^"]+)"', self.inicio())[1]
         self.assertEqual(parse_qs(urlsplit(url).query)["text"],
-                         [f"Hola, soy de Bodega Rosa (cuenta {self.cliente.id}). Necesito ayuda con PagoOK."])
+                         [f"Hola, escribo de Bodega Rosa (cuenta {self.cliente.id}) y necesito ayuda con PagoOK."])
 
     def test_la_app_lo_recibe(self):
         with mock.patch.dict(os.environ, {"PAGOOK_AYUDA_WHATSAPP": "51911222333"}):
@@ -156,29 +164,56 @@ class TestAyuda(Panel):
                 d = TestClient(app).get(url).json()
                 self.assertEqual(d["ayuda_whatsapp"], "51911222333")
                 self.assertEqual(d["ayuda_whatsapp_mensaje"], ayuda.PLANTILLA)
-        for t in ("pag", "plan", "precio", "S/"):
-            self.assertNotIn(t, ayuda.PLANTILLA.replace("PagoOK", ""))
+                self.assertEqual(list(d["ayuda_whatsapp_mensajes"]), ["con_usuario", "sin_usuario", "sin_usuario_ni_cuenta"])
+                self.assertEqual(d["ayuda_whatsapp_mensajes"]["con_usuario"], d["ayuda_whatsapp_mensaje"])
+        for plantilla in ayuda.VARIANTES.values():
+            for t in ("pag", "plan", "precio", "S/"):
+                self.assertNotIn(t, plantilla.replace("PagoOK", ""))
 
 
 class TestCuposDeTesters(Panel):
     def cupos(self):
         html = TestClient(app).get("/testers").text
-        return re.search(r"(\d+) <small>/ 50 cupos", html)[1], re.search(r"(\d+) negocios? ya est", html)[1]
+        adentro = re.search(r"(\d+) negocios? ya est", html)
+        return re.search(r"(\d+) <small>/ 50 cupos", html)[1], adentro and adentro[1]
 
-    def test_con_datos_reales(self):
-        # Base: Taxi Juan y Bodega Rosa, dos clientes reales.
-        self.assertEqual(self.cupos(), ("48", "2"))
-        otra = self._empresa("otra", "Otra", "+51933333333")
-        self.assertEqual(self.cupos(), ("47", "3"))
-        self._empresa("perusistemas", "Peru Sistemas", "+51955555555")    # PagoOK mismo: no cuenta
-        self.assertEqual(self.cupos(), ("47", "3"))
-        otra.es_interna = True
-        self.cliente.archivada_en = self.ahora
+    def nueva(self, slug, celular, **campos):
+        e = self._empresa(slug, slug.title(), celular)
+        for campo, valor in campos.items():
+            setattr(e, campo, valor)
         self.db.commit()
+        return e
+
+    def test_criterio_estricto_de_pagar(self):
+        # Bodega Rosa nace en prueba vigente: cuenta.
+        self.assertEqual(self.cupos(), ("49", "1"))
+        # Activadas a mano, sin plan pagado (como Taxi Juan): no cuentan.
+        ce.activar(self.cliente)
+        self.db.commit()
+        self.assertEqual(self.cupos(), ("50", None))
+        self.assertNotRegex(TestClient(app).get("/testers").text, r"negocios? ya est")     # con 0 no aparece
+        self.poner(plan_hasta=self.ahora + timedelta(days=20))
         self.assertEqual(self.cupos(), ("49", "1"))
         html = TestClient(app).get("/testers").text
         self.assertIn("1 negocio ya está adentro", html)
         self.assertIn("Quedan 49 cupos en la beta gratuita", html)
+        vigente = dict(plan_hasta=self.ahora + timedelta(days=20))
+        en_prueba = dict(estado_cuenta="prueba", prueba_fin=self.ahora + timedelta(days=5))
+        self.nueva("otra", "+51933333333", **en_prueba)
+        self.assertEqual(self.cupos(), ("48", "2"))
+        # No cuentan: cortesía, contrato, interna, archivada, PagoOK mismo y otra empresa del mismo dueño.
+        self.nueva("familia", "+51944444444", estado_cuenta="cortesia")
+        self.nueva("contrato", "+51966666666", cobro_contrato=True, **vigente)
+        self.nueva("interna", "+51977777777", es_interna=True, **vigente)
+        self.nueva("archivada", "+51988888888", archivada_en=self.ahora, **vigente)
+        psp = self.nueva("perusistemas", "+51955555555", **vigente)
+        self.assertEqual(self.cupos(), ("48", "2"))
+        dueno = self.db.query(Membresia).filter_by(empresa_id=psp.id).one().usuario_id
+        otra_mia = self.nueva("mia", "+51900000123", **en_prueba)
+        self.assertEqual(self.cupos(), ("47", "3"))
+        self.db.query(Membresia).filter_by(empresa_id=otra_mia.id).update({"usuario_id": dueno})
+        self.db.commit()
+        self.assertEqual(self.cupos(), ("48", "2"))
 
 
 class TestTextos(Panel):

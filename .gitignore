@@ -51,3 +51,6 @@ no-deploy/
 logcat-*.txt
 *.bak_*
 .claude/settings.local.json
+
+# Maquetas y material local (no va a GitHub)
+mockups/

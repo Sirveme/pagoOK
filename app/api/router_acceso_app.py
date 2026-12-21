@@ -244,6 +244,7 @@ def registro_config(pais: str | None = None):
         # Botón «Ayuda por WhatsApp»: wa.me/<ayuda_whatsapp>?text=<plantilla con los datos>.
         "ayuda_whatsapp": ayuda.numero(),
         "ayuda_whatsapp_mensaje": ayuda.PLANTILLA,
+        "ayuda_whatsapp_mensajes": ayuda.VARIANTES,
     }
     if pais is None or not pais.strip():
         return {"paises": [c.publico() for c in registro_paises.PAISES.values()], **comun}

@@ -265,11 +265,11 @@ CUPOS_BETA = 50
 
 
 def negocios_en_beta(db) -> int:
-    """Empresas activas que usan PagoOK de verdad: el mismo filtro de las estadísticas
-    (fuera internas, archivadas, demo, revisión y perusistemas). Sin redondear ni inflar."""
-    from app.services.metricas_testers import empresa_excluida
-    return sum(1 for e in db.query(Empresa).filter(Empresa.activa == True).all()  # noqa: E712
-               if not empresa_excluida(e))
+    """Negocios reales con prueba o plan pagado vigentes: el criterio estricto de la
+    prueba social de /pagar (fuera cortesías, contratos, internas, archivadas, demo,
+    revisión y las cuentas de PagoOK). Sin redondear ni inflar."""
+    from app.services.vitrina_pagar import negocios_activos
+    return negocios_activos(db)
 
 
 @router.get("/testers", response_class=HTMLResponse)
