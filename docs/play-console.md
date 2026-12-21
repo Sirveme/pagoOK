@@ -31,7 +31,7 @@ needs a dedicated review code. No username/password login exists.
 
 **To view the payments on the web panel ("Ver mis pagos"):**
 
-1. Go to **https://pagook.pro/panel**.
+1. Go to **https://pagook.pro/panel/app**.
 2. Enter the phone number **`<CELULAR>`** and tap to continue.
 3. Enter the review code **`<CÓDIGO>`** to sign in. The account is read-only
    (role *contador*): the reviewer can see payments and reports but cannot

@@ -1,4 +1,6 @@
-<section class="tarjeta plan{% if plan.urgente %} destacada{% endif %}{% if plan.vencida %} vencido{% endif %}">
+{#- nivel_plan: 'urgente' (vencido o 3 días o menos: único botón amarillo),
+    'importante' (igual de grave, pero otra tarjeta ya es la urgente) o 'info'. -#}
+{% call caja(nivel_plan, 'plan', 'centro plan' ~ (' vencido' if plan.vencida else '')) %}
   <h2>Mi plan</h2>
   <p class="plan-estado">{{ plan.texto }}</p>
   {% if plan.promocion %}
@@ -7,7 +9,7 @@
     {% if plan.promocion.texto %}<p>{{ plan.promocion.texto }}</p>{% endif %}
   </div>
   {% endif %}
-  {% if plan.puede_pagar %}<a class="btn ancho" href="/pagar">Pagar</a>{% endif %}
+  {% if plan.puede_pagar %}<a class="btn ancho{% if nivel_plan != 'urgente' %} sec{% endif %}" href="/pagar">Pagar</a>{% endif %}
   {% if plan.nota %}<p class="mute">{{ plan.nota }}</p>{% endif %}
   {% if plan.puede_ampliar %}<button type="button" class="enlace-boton" onclick="ampliarPrueba()">Ampliar mi prueba 15 días</button>{% endif %}
-</section>
+{% endcall %}

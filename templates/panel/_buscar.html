@@ -1,12 +1,12 @@
-<section class="tarjeta">
+{% if marco is not defined or marco %}<section class="tarjeta">{% endif %}
   <h2>¿Llegó este pago?</h2>
   <div class="fila">
     <div><label for="monto">Monto (S/)</label><input id="monto" inputmode="decimal" placeholder="30.00"></div>
     <div><label for="hora">Hora aproximada</label><input id="hora" type="datetime-local"></div>
   </div>
-  <button class="btn ancho" onclick="buscar()">Buscar</button>
+  <button class="btn ancho{% if marco is defined and not marco %} sec{% endif %}" onclick="buscar()">Buscar</button>
   <div class="resultado" id="resBuscar" role="status"></div>
-</section>
+{% if marco is not defined or marco %}</section>{% endif %}
 <script>
 (function () {  // hora actual en el buscador
   const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());

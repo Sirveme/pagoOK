@@ -245,11 +245,86 @@ class TestTarjeta(Panel):
         self.assertRegex(self.tarjeta()["texto"], r"^Plan Sabio hasta el \d\d/\d\d/\d{4}$")
 
     def test_urgente_va_primero(self):
+        self._equipo(self.cliente)
         html = self.inicio()                                         # 3 días de prueba
         self.assertLess(html.index("Mi plan"), html.index("Cobrado hoy"))
         self.poner(prueba_fin=self.ahora + timedelta(days=9))
         html = self.inicio()
         self.assertLess(html.index("Cobrado hoy"), html.index("Mi plan"))
+
+
+class TestNivelesDeImportancia(Panel):
+    """Inicio: una sola tarjeta Urgente (la del único botón amarillo); el resto,
+    Importante o Para tu información, cada una con su «¿Para qué sirve?»."""
+    AMARILLO = re.compile(r'class="btn(?: ancho)?"')
+
+    def tarjetas(self, html):
+        return re.findall(r'<section class="tarjeta nivel-(\w+)[^"]*"[^>]*>(.*?)</section>', html, re.S)
+
+    def nivel_de(self, html, texto):
+        return next(n for n, cuerpo in self.tarjetas(html) if texto in cuerpo)
+
+    def revisar(self, html):
+        tarjetas = self.tarjetas(html)
+        self.assertLessEqual([n for n, _ in tarjetas].count("urgente"), 1)
+        for nivel, cuerpo in tarjetas:
+            self.assertIn({"urgente": "Urgente", "importante": "Importante", "info": "Para tu información"}[nivel], cuerpo)
+            self.assertIn("¿Para qué sirve?", cuerpo)
+            self.assertRegex(cuerpo, r'<p class="explica oculto" id="ayuda-\w+">\w')
+        amarillos = self.AMARILLO.findall(html)
+        urgente = next((c for n, c in tarjetas if n == "urgente"), "")
+        self.assertEqual(len(amarillos), len(self.AMARILLO.findall(urgente)))
+        self.assertLessEqual(len(amarillos), 1)
+        return tarjetas
+
+    def test_sin_celular_solo_vincular(self):
+        self.poner(estado_cuenta="vencida")
+        html = self.inicio()
+        self.revisar(html)
+        self.assertEqual(self.nivel_de(html, "Vincula tu celular"), "urgente")
+        self.assertEqual(self.nivel_de(html, "Mi plan"), "importante")      # vencido, pero no es la urgente
+        for t in ("Cobrado hoy", "Últimos pagos", 'id="tarjetaAvisos"'):
+            self.assertNotIn(t, html)
+        self.assertIn("PUEDE_VER = false", html)
+
+    def test_celular_en_rojo(self):
+        self._equipo(self.cliente, hb=timedelta(hours=2))
+        html = self.inicio()                                         # además, 3 días de prueba
+        self.revisar(html)
+        self.assertEqual(self.nivel_de(html, "Tu celular dejó de escuchar pagos"), "urgente")
+        self.assertEqual(self.nivel_de(html, "Mi plan"), "importante")
+        self.assertIn('class="btn ancho sec" href="/pagar"', html)
+        self.assertEqual(self.nivel_de(html, "Cobrado hoy"), "importante")
+
+    def test_plan_por_vencer(self):
+        self._equipo(self.cliente)
+        html = self.inicio()
+        self.revisar(html)
+        self.assertEqual(self.nivel_de(html, "Mi plan"), "urgente")
+        self.assertIn('class="btn ancho" href="/pagar"', html)
+        self.assertEqual(self.nivel_de(html, "Tu celular está escuchando pagos"), "info")
+
+    def test_nada_urgente(self):
+        self._equipo(self.cliente)
+        self.poner(prueba_fin=self.ahora + timedelta(days=9), avisos_wa_aceptado_en=None, avisar_desconexion=False)
+        html = self.inicio()
+        tarjetas = self.revisar(html)
+        self.assertNotIn("urgente", [n for n, _ in tarjetas])
+        self.assertEqual([n for n, c in tarjetas if "Cobrado hoy" in c or "Últimos pagos" in c], ["importante", "importante"])
+        self.assertTrue(tarjetas[0][1].count("Cobrado hoy"))                # arriba
+        for t in ("Mi plan", "¿Quieres que te avisemos", "Tu celular está escuchando pagos"):
+            self.assertEqual(self.nivel_de(html, t), "info", t)
+        self.assertEqual(self.AMARILLO.findall(html), [])
+
+    def test_otros_roles_y_la_app(self):
+        self.rol("cajero")
+        html = self.inicio()
+        self.revisar(html)
+        self.assertEqual(self.nivel_de(html, "¿Llegó este pago?"), "importante")
+        self.rol("dueno")
+        html = self.inicio("/panel/app")                             # sin celular: igual en la app
+        self.revisar(html)
+        self.assertEqual(self.nivel_de(html, "Vincula tu celular"), "urgente")
 
 
 class TestPromocion(Panel):

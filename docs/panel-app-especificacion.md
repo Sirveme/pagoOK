@@ -35,6 +35,12 @@ Quien no tiene permiso para una página vuelve a `/panel/app`.
 
 **Menú:** Inicio · Ayuda · Más opciones.
 
+**Inicio por niveles de importancia** (el mismo del panel web, sin la tarjeta del plan). Cada tarjeta lleva su etiqueta y un enlace «¿Para qué sirve?»:
+
+- **Urgente:** solo una a la vez, y es la única con botón amarillo. Por orden: sin celular vinculado (se ocultan Cobrado hoy, Últimos pagos y la pregunta de WhatsApp hasta vincular) o celular en rojo.
+- **Importante:** Cobrado hoy y Últimos pagos.
+- **Para tu información:** el celular que funciona bien y la pregunta de los avisos por WhatsApp.
+
 **Lo que nunca aparece, en ningún estado de la cuenta:** el botón Pagar, «Mi plan», días restantes, precios, promociones, Mis comprobantes ni enlaces a `/pagar`. Tampoco el modo avanzado (Clave API y Correo del banco), que se usa desde la web.
 
 **Cuenta vencida o suspendida:** un solo aviso, sin hablar de pagos: «El panel está en **solo lectura**. Tus pagos se siguen guardando. Escríbenos por Ayuda para revisar tu cuenta.»
@@ -62,11 +68,15 @@ Está en el menú («Ayuda») y al final del Inicio («Ayuda por WhatsApp»). Ab
 - La sesión es la misma cookie del panel web. Abrir `/panel/app` no cambia lo que se ve en `/panel` desde un navegador.
 - Si se usa un WebView: activar JavaScript y cookies, y agregar un `DownloadListener`. Sin él no funcionan «Descargar para Excel» ni «Descargar mis datos».
 
-## 7. Versiones anteriores de la app
+## 7. Páginas públicas que abre la app
+
+`/privacidad`, `/terminos` y `/eliminar-cuenta` no enlazan a la portada (que muestra precios). El botón de `/eliminar-cuenta` lleva a `/panel/app/eliminar`.
+
+## 8. Versiones anteriores de la app
 
 `/panel`, `/panel/equipo` y `/panel/eliminar` siguen funcionando, pero muestran el panel web. Por eso, quien tenga una versión anterior seguirá viendo Pagar desde «Ver mis pagos» hasta que actualice.
 
-## 8. Comprobación antes de publicar
+## 9. Comprobación antes de publicar
 
 1. «Ver mis pagos», equipo y eliminar abren direcciones que empiezan con `/panel/app`.
 2. Con una cuenta en prueba, una con plan y una vencida: recorrer todas las páginas de la sección 3 y confirmar que no hay precios, «Mi plan» ni Pagar.
@@ -74,4 +84,4 @@ Está en el menú («Ayuda») y al final del Inicio («Ayuda por WhatsApp»). Ab
 4. Cerrar sesión, volver a ingresar y confirmar que se llega a `/panel/app`.
 5. Con una persona que tiene dos empresas: elegir una y confirmar que se llega a `/panel/app`.
 6. Revisar el texto de todas las push: sin enlaces ni precios.
-7. Actualizar en Play Console las instrucciones para el revisor: hoy dicen que abra `https://pagook.pro/panel` (ver [play-console.md](play-console.md)).
+7. Copiar en Play Console las instrucciones para el revisor de [play-console.md](play-console.md): ya indican `https://pagook.pro/panel/app`.

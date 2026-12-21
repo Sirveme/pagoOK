@@ -505,7 +505,7 @@ def _html_lista_movimientos(slug: str, nombre_empresa: str, tipo: str, inicio: s
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITULO__ · __NOMBRE__ · pagoOK</title>
 <meta name="theme-color" content="#160C26">
-<link rel="stylesheet" href="/static/panel/panel.css?v=25">
+<link rel="stylesheet" href="/static/panel/panel.css?v=26">
 </head>
 <body class="ancha"><div class="cont">
   <a class="volver" href="__INICIO__">← Volver al inicio</a>

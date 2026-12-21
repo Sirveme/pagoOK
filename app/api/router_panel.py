@@ -523,6 +523,19 @@ def _linea_celulares(filas: list[dict]) -> dict | None:
             else f"Tus {len(en_uso)} celulares están escuchando pagos"}
 
 
+def tarjeta_urgente(celus: dict | None, plan: dict | None) -> str | None:
+    """La ÚNICA tarjeta Urgente del Inicio (la del único botón amarillo), por
+    orden: sin celular vinculado, celular en rojo, plan vencido o con 3 días o
+    menos. None: nada urgente."""
+    if celus is None:
+        return "vincular"
+    if celus["color"] == "rojo":
+        return "celular"
+    if plan and plan["urgente"]:
+        return "plan"
+    return None
+
+
 def _avisos_wa(empresa: Empresa) -> dict:
     activos = alerta_dispositivos.avisos_aceptados(empresa)
     return {"avisos_whatsapp": activos,
@@ -879,11 +892,12 @@ def pagina_inicio(request: Request, db: Session = Depends(get_db)):
     if ctx is None:
         return _a_login(request)
     if not ctx.puede("administrar"):
-        return _pagina(request, "inicio.html", ctx, db)
-    return _pagina(request, "inicio.html", ctx, db,
+        return _pagina(request, "inicio.html", ctx, db, urgente=None)
+    plan = None if es_vista_app(request) else mi_plan.tarjeta(db, ctx.empresa)
+    celus = _linea_celulares(_filas_dispositivos(db, ctx.empresa))
+    return _pagina(request, "inicio.html", ctx, db, plan=plan, celulares=celus,
                    tarjeta_avisos=alerta_dispositivos.mostrar_tarjeta(ctx.empresa),
-                   plan=None if es_vista_app(request) else mi_plan.tarjeta(db, ctx.empresa),
-                   celulares=_linea_celulares(_filas_dispositivos(db, ctx.empresa)))
+                   urgente=tarjeta_urgente(celus, plan))
 
 
 @router.get("/panel/mas", response_class=HTMLResponse)

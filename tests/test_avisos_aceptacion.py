@@ -134,6 +134,7 @@ class TestAceptacion(Comun):
     def test_tarjeta_del_inicio(self):
         pregunta = "¿Quieres que te avisemos por WhatsApp"
         c = self.login()
+        self._equipo()                                               # sin celular vinculado no se pregunta
         self.assertNotIn(pregunta, c.get("/panel").text)             # ya aceptó
         self.sin_respuesta()
         html = c.get("/panel").text

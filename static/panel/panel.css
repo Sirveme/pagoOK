@@ -100,6 +100,26 @@ small { display: block; font-size: 13px; font-weight: 400; color: var(--txt-3); 
 .promo img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 8px; }
 .promo p { font-weight: 600; overflow-wrap: anywhere; } .promo img + p { margin-top: 8px; }
 
+/* ---------- Niveles de importancia del Inicio ----------
+   Urgente: tinte cálido, borde visible y el único botón amarillo de la pantalla.
+   Importante: tarjeta normal. Para tu información: casi transparente y tenue. */
+.centro { text-align: center; }
+.cabeza-nivel { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -8px 0 4px; text-align: left; }
+.etiqueta-nivel { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+.para-que { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--txt-3);
+            font: 400 13px Poppins, system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+.explica { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--campo); color: var(--txt-2); font-size: 14px; text-align: left; }
+.nivel-urgente { border: 2px solid #FF9A3D; background: linear-gradient(160deg, #4A1E2A, #3A1630 70%); box-shadow: 0 0 22px #FF7A2E40; }
+.nivel-urgente .etiqueta-nivel { background: #FF9A3D; color: var(--oscuro); }
+.nivel-urgente .para-que { color: var(--txt-2); }
+.nivel-importante .etiqueta-nivel { border: 1px solid var(--cian); color: var(--cian); }
+.nivel-info { border: 1px solid #FFF3D61F; background: #FFF3D608; color: var(--txt-3); }
+.nivel-info .etiqueta-nivel { border: 1px solid #FFF3D633; color: var(--txt-3); }
+.nivel-info h2, .nivel-info .plan-estado { color: var(--txt-2); }
+.nivel-info .plan-estado { font-size: 17px; font-weight: 600; }
+.nivel-info .celular { margin: 0; background: transparent; border-color: #3DF58C66; font-weight: 400; color: var(--txt-2); }
+.tarjeta .celular { margin-bottom: 0; }
+
 /* ---------- Más opciones ---------- */
 .opcion { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 8px 0; border: 0;
           border-bottom: 1px solid var(--linea); background: none; color: var(--txt); font: 400 16px/1.35 Poppins, system-ui, sans-serif; text-align: left;

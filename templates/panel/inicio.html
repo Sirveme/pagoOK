@@ -1,60 +1,97 @@
 {% extends "panel/base.html" %}
 {% block titulo %}Inicio{% endblock %}
 {% block contenido %}
-{% set ve_pagos = 'ver_pagos' in yo.permisos %}
-<h1 class="solo-lector">Inicio</h1>
-{% if plan and plan.urgente %}{% include "panel/_plan.html" %}{% endif %}
-
-{% if ve_pagos %}
-<section class="tarjeta hoy">
-  <h2>Cobrado hoy</h2>
-  <p class="total" id="totalHoy">—</p>
-  <p class="mute" id="resumenHoy">Cargando…</p>
+{#- Niveles: Urgente (una sola tarjeta, la única con botón amarillo), Importante
+    y Para tu información. Qué es urgente lo decide pagina_inicio(). -#}
+{% set ve_pagos = 'ver_pagos' in yo.permisos and urgente != 'vincular' %}
+{% set AYUDA = {
+  'vincular': 'PagoOK lee los avisos de Yape y Plin que llegan a tu celular. Sin un celular vinculado, aquí no aparece ningún pago.',
+  'celular': 'Mientras el celular no escuche, los pagos nuevos no llegan aquí y no podrás confirmarlos. Ábrelo y revisa que la app PagoOK siga con permiso.',
+  'estado_celular': 'Te dice si el celular que recibe tus Yape y Plin está funcionando. Si se pone en rojo, los pagos dejan de llegar aquí.',
+  'hoy': 'La suma de los Yape y Plin que llegaron hoy. Te sirve para cuadrar la caja al cerrar el día.',
+  'ultimos': 'Los pagos más recientes, con nombre y hora. Revísalos cuando un cliente te diga que ya pagó.',
+  'buscar': 'Busca un pago por monto y hora para confirmar que un cliente sí te pagó.',
+  'plan': 'Te dice hasta cuándo funciona tu cuenta. Si vence, tus pagos se siguen guardando, pero el panel queda en solo lectura.',
+  'avisos': 'Si el celular deja de escuchar pagos, te escribimos por WhatsApp para que lo arregles a tiempo. Puedes apagarlo cuando quieras.',
+} %}
+{% set NIVEL = {'urgente': 'Urgente', 'importante': 'Importante', 'info': 'Para tu información'} %}
+{% macro caja(nivel, clave, clase='', id='') -%}
+<section class="tarjeta nivel-{{ nivel }} {{ clase }}"{% if id %} id="{{ id }}"{% endif %}>
+  <div class="cabeza-nivel">
+    <span class="etiqueta-nivel">{{ NIVEL[nivel] }}</span>
+    <button type="button" class="para-que" aria-expanded="false" aria-controls="ayuda-{{ clave }}" onclick="explicar(this)">¿Para qué sirve?</button>
+  </div>
+  <p class="explica oculto" id="ayuda-{{ clave }}">{{ AYUDA[clave] }}</p>
+  {{ caller() }}
 </section>
-{% endif %}
+{%- endmacro %}
+<h1 class="solo-lector">Inicio</h1>
 
-{% if 'administrar' in yo.permisos %}
-{% if celulares %}
-<a class="celular {{ celulares.color }}" href="{{ yo.base }}/dispositivos">
-  <i></i><span>{{ celulares.texto }}{% if celulares.detalle %}<small>{{ celulares.detalle }}</small>{% endif %}</span>
-  {% if celulares.color != 'verde' %}<u>Arreglar</u>{% endif %}
-</a>
-{% else %}
-<section class="tarjeta destacada plan">
-  <h2>Falta un paso</h2>
+{# ---------- 1. Urgente: como mucho una ---------- #}
+{% if urgente == 'vincular' %}
+{% call caja('urgente', 'vincular', 'centro') %}
   <p class="plan-estado">Vincula tu celular</p>
   <p class="mute">El que recibe tus Yape y Plin. Sin él, aquí no aparece ningún pago.</p>
   <a class="btn ancho" href="{{ yo.base }}/dispositivos">Vincular mi celular</a>
-</section>
-{% endif %}
-{% endif %}
-
-{% if tarjeta_avisos %}
-<section class="tarjeta" id="tarjetaAvisos">
-  <h2>¿Quieres que te avisemos por WhatsApp si un celular deja de escuchar pagos?</h2>
-  <p class="mute">Te escribimos al número con el que entras al panel. Puedes cambiarlo en Más opciones.</p>
-  <div class="dos"><button class="btn" onclick="responder(true)">Sí, avísame</button>
-  <button class="btn sec" onclick="responder(false)">Ahora no</button></div>
-  <p class="resultado error" id="errorAvisos"></p>
-</section>
+{% endcall %}
+{% elif urgente == 'celular' %}
+{% call caja('urgente', 'celular', 'centro') %}
+  <p class="plan-estado">{{ celulares.texto }}</p>
+  {% if celulares.detalle %}<p class="mute">{{ celulares.detalle }}</p>{% endif %}
+  <a class="btn ancho" href="{{ yo.base }}/dispositivos">Arreglar</a>
+{% endcall %}
+{% elif urgente == 'plan' %}
+{% set nivel_plan = 'urgente' %}{% include "panel/_plan.html" %}
 {% endif %}
 
+{# ---------- 2. Importante: los pagos, arriba y grandes ---------- #}
 {% if ve_pagos %}
-<section class="tarjeta">
+{% call caja('importante', 'hoy', 'hoy') %}
+  <h2>Cobrado hoy</h2>
+  <p class="total" id="totalHoy">—</p>
+  <p class="mute" id="resumenHoy">Cargando…</p>
+{% endcall %}
+{% call caja('importante', 'ultimos') %}
   <h2>Últimos pagos</h2>
   <ul class="lista" id="listaHoy"></ul>
   <a class="enlace-centro" href="{{ yo.base if yo.app else '/' ~ yo.empresa.slug }}/ingresos">Ver todos los pagos</a>
-</section>
+{% endcall %}
+{% endif %}
+{% if yo.rol in ('cajero', 'almacen') %}
+{% set marco = false %}{% call caja('importante', 'buscar') %}{% include "panel/_buscar.html" %}{% endcall %}
+{% endif %}
+{% if celulares and urgente != 'celular' and celulares.color == 'amarillo' %}
+{% call caja('importante', 'estado_celular') %}
+  <a class="celular amarillo" href="{{ yo.base }}/dispositivos">
+    <i></i><span>{{ celulares.texto }}{% if celulares.detalle %}<small>{{ celulares.detalle }}</small>{% endif %}</span><u>Revisar</u></a>
+{% endcall %}
+{% endif %}
+{# Plan vencido o por vencer, cuando otra tarjeta ya es la urgente. #}
+{% if plan and plan.urgente and urgente != 'plan' %}{% set nivel_plan = 'importante' %}{% include "panel/_plan.html" %}{% endif %}
+
+{# ---------- 3. Para tu información ---------- #}
+{% if celulares and celulares.color == 'verde' %}
+{% call caja('info', 'estado_celular') %}
+  <a class="celular" href="{{ yo.base }}/dispositivos"><i></i><span>{{ celulares.texto }}</span></a>
+{% endcall %}
+{% endif %}
+{% if plan and not plan.urgente %}{% set nivel_plan = 'info' %}{% include "panel/_plan.html" %}{% endif %}
+{% if tarjeta_avisos and urgente != 'vincular' %}
+{% call caja('info', 'avisos', id='tarjetaAvisos') %}
+  <h2>¿Quieres que te avisemos por WhatsApp si un celular deja de escuchar pagos?</h2>
+  <p class="mute">Te escribimos al número con el que entras al panel. Puedes cambiarlo en Más opciones.</p>
+  <div class="dos"><button class="btn sec" onclick="responder(true)">Sí, avísame</button>
+  <button class="btn sec" onclick="responder(false)">Ahora no</button></div>
+  <p class="resultado error" id="errorAvisos"></p>
+{% endcall %}
 {% endif %}
 
-{% if yo.rol in ('cajero', 'almacen') %}{% include "panel/_buscar.html" %}{% endif %}
-{% if plan and not plan.urgente %}{% include "panel/_plan.html" %}{% endif %}
 <a class="btn whatsapp ancho" href="{{ yo.ayuda }}" target="_blank" rel="noopener">Ayuda por WhatsApp</a>
 {% endblock %}
 
 {% block scripts %}
 <script>
-const PUEDE_VER = {{ 'true' if 'ver_pagos' in yo.permisos else 'false' }};
+const PUEDE_VER = {{ 'true' if ('ver_pagos' in yo.permisos and urgente != 'vincular') else 'false' }};  // sin celular, sus tarjetas no se muestran
 const PUEDE_MARCAR = {{ 'true' if (yo.avanzado and 'marcar_usado' in yo.permisos and not yo.solo_lectura) else 'false' }};
 const $ = id => document.getElementById(id);
 
@@ -92,6 +129,11 @@ async function marcar(id) {
   const r = await api("/api/v1/panel/pagos/" + id + "/marcar-usado", { method: "POST",
     body: JSON.stringify({ referencia_externa: ref }) });
   alert(r.ok ? "Pago marcado como usado." : errorDe(r));
+}
+function explicar(b) {
+  const abierto = b.getAttribute("aria-expanded") === "true";
+  b.setAttribute("aria-expanded", String(!abierto));
+  $(b.getAttribute("aria-controls")).classList.toggle("oculto", abierto);
 }
 cargarHoy();
 // Al volver a esta pestaña, los pagos nuevos ya están.
