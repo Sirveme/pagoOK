@@ -31,9 +31,9 @@ PLAN_DESTACADO = "ok"
 MIN_NEGOCIOS = 10                       # con menos, la prueba social no se muestra
 MIN_VENTAS_MAS_ELEGIDO = 20             # ventas reales del Plan OK para decir «el más elegido»
 ESCENAS = (
-    ("mototaxi", "Yape, 8 soles, de Luis Pérez"),
+    ("mototaxi", "Yape, 7 soles, de Luis Pérez"),
     ("taxi", "Plin, 15 soles, de María Torres"),
-    ("bodega", "Yape, 3.50, de Rosa Huamán"),
+    ("bodega", "Yape, S/ 3.50 de Carlos Mendoza"),
 )
 
 
